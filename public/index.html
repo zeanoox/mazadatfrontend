@@ -3,29 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>مزادات — لعبة المزادات المباشرة</title>
-<meta name="description" content="لعبة مزادات عربية مباشرة: زايد على مقتنيات فاخرة افتراضية ونافس لاعبين حقيقيين وابنِ مجموعتك.">
-<meta name="theme-color" content="#0b0b12">
+<title>مزادات — لعبة مزادات الكنوز</title>
+<meta name="description" content="لعبة مزادات عربية: زايد على حقائب وكراجات وحاويات مجهولة، اكتشف الكنوز بداخلها، وتنقّل بين مدن الخريطة.">
+<meta name="theme-color" content="#13235b">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header id="top" hidden>
-  <a href="#/lobby" class="logo">🔨 <b>مزادات</b></a>
+  <a href="#/map" class="logo">🔨 مزادات</a>
   <div class="pills">
-    <span class="pill coin" title="الرصيد المتاح">🪙 <b id="h-coins">٠</b></span>
-    <span class="pill lvl" title="المستوى">⭐ <b id="h-level">١</b></span>
-    <a href="#/profile" class="avatar" id="h-avatar">🦅</a>
+    <a href="#/shop" class="pill" title="رصيدك المتاح"><span class="ic">🪙</span><b id="h-coins">٠</b><span class="plus">+</span></a>
+    <a href="#/profile" class="lvl" title="ملفك"><span id="h-avatar">🧔🏻</span><i id="h-level">١</i></a>
   </div>
 </header>
 <main id="app"><div class="splash">🔨<p>جاري التحميل…</p></div></main>
 <nav id="nav" hidden>
-  <a href="#/lobby" data-v="lobby"><i>🏛️</i>المزادات</a>
-  <a href="#/inventory" data-v="inventory"><i>💼</i>مجموعتي</a>
-  <a href="#/shop" data-v="shop"><i>🪙</i>المتجر</a>
-  <a href="#/leaderboard" data-v="leaderboard"><i>🏆</i>الترتيب</a>
+  <a href="#/map" data-v="map"><i>🗺️</i>الخريطة</a>
+  <a href="#/storage" data-v="storage"><i>📦</i>مخزني</a>
+  <a href="#/shop" data-v="shop"><i>🛒</i>المتجر</a>
+  <a href="#/leaderboard" data-v="leaderboard"><i>🏆</i>المتصدرون</a>
   <a href="#/profile" data-v="profile"><i>👤</i>حسابي</a>
 </nav>
 <div id="toasts"></div>
