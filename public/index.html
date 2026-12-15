@@ -6,26 +6,74 @@
 <title>مزادات — لعبة مزادات الكنوز</title>
 <meta name="description" content="لعبة مزادات عربية: زايد على حقائب وكراجات وحاويات مجهولة، اكتشف الكنوز بداخلها، وتنقّل بين مدن الخريطة.">
 <meta name="theme-color" content="#13235b">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
+<link rel="icon" href="/art/coin.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="preload" as="image" href="/art/coin.webp">
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true"><defs><linearGradient id="gGold" x1="0" y1="0" x2=".4" y2="1">
+  <stop offset="0" stop-color="#ffe9a3"/><stop offset=".45" stop-color="#ffc83d"/><stop offset="1" stop-color="#c98b16"/>
+</linearGradient>
+<linearGradient id="gGoldDeep" x1="0" y1="0" x2=".3" y2="1">
+  <stop offset="0" stop-color="#c98b16"/><stop offset="1" stop-color="#8a5a09"/>
+</linearGradient>
+<linearGradient id="gSteel" x1="0" y1="0" x2=".4" y2="1">
+  <stop offset="0" stop-color="#f4f8fb"/><stop offset=".5" stop-color="#b8c4ce"/><stop offset="1" stop-color="#78858f"/>
+</linearGradient>
+<linearGradient id="gWood" x1="0" y1="0" x2=".3" y2="1">
+  <stop offset="0" stop-color="#c98b4f"/><stop offset=".55" stop-color="#9b5f28"/><stop offset="1" stop-color="#6b3b16"/>
+</linearGradient>
+<linearGradient id="gRed" x1="0" y1="0" x2=".35" y2="1">
+  <stop offset="0" stop-color="#ff8a7a"/><stop offset=".5" stop-color="#e03b22"/><stop offset="1" stop-color="#8f1f0e"/>
+</linearGradient>
+<linearGradient id="gSand" x1="0" y1="0" x2=".3" y2="1">
+  <stop offset="0" stop-color="#ffe6b8"/><stop offset=".5" stop-color="#e3b374"/><stop offset="1" stop-color="#a8773d"/>
+</linearGradient>
+<linearGradient id="gJade" x1="0" y1="0" x2=".3" y2="1">
+  <stop offset="0" stop-color="#8ef0d8"/><stop offset=".5" stop-color="#2bb79a"/><stop offset="1" stop-color="#12705e"/>
+</linearGradient>
+<linearGradient id="gGlass" x1="0" y1="0" x2=".5" y2="1">
+  <stop offset="0" stop-color="#eafaff"/><stop offset=".5" stop-color="#8fd0f0"/><stop offset="1" stop-color="#3f87b8"/>
+</linearGradient>
+<radialGradient id="gSpark" cx=".5" cy=".5" r=".5">
+  <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+</radialGradient></defs><symbol id="ui-gavel" viewBox="0 0 100 100"><path d="M22 76 54 44l12 12-32 32z" fill="url(#gWood)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="50" y="18" width="34" height="20" rx="4" transform="rotate(45 67 28)" fill="url(#gWood)" stroke="#2b1a0e" stroke-width="3"/>
+    <rect x="14" y="80" width="46" height="9" rx="4" fill="#ffc83d" stroke="#2b1a0e" stroke-width="2.6"/></symbol><symbol id="ui-map" viewBox="0 0 100 100"><path d="M12 26 36 18v56L12 82zM36 18l28 8v56l-28-8zM64 26l24-8v56l-24 8z"
+          fill="url(#gSand)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M26 34c10 8 4 20 14 26s20-2 28 6" fill="none" stroke="#e03b22" stroke-width="3" stroke-dasharray="5 5" stroke-linecap="round"/>
+    <circle cx="26" cy="34" r="4" fill="#e03b22" stroke="#2b1a0e" stroke-width="2"/>
+    <circle cx="68" cy="66" r="4" fill="#2fbf4a" stroke="#2b1a0e" stroke-width="2"/></symbol><symbol id="ui-storage" viewBox="0 0 100 100"><path d="M16 78V38l34-16 34 16v40z" fill="url(#gWood)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M16 38h68M50 22v56" stroke="#2b1a0e" stroke-width="2.6" opacity=".6"/>
+    <path d="M24 58h52" stroke="#f3d9a0" stroke-width="4"/></symbol><symbol id="ui-shop" viewBox="0 0 100 100"><path d="M18 24h12l10 38h36l8-26H34" fill="none" stroke="#2b1a0e" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M34 36h50l-8 26H40z" fill="url(#gGold)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="44" cy="76" r="6" fill="#2a2a2e" stroke="#2b1a0e" stroke-width="2.8"/>
+    <circle cx="70" cy="76" r="6" fill="#2a2a2e" stroke="#2b1a0e" stroke-width="2.8"/></symbol><symbol id="ui-trophy" viewBox="0 0 100 100"><path d="M32 18h36v24c0 12-8 20-18 20s-18-8-18-20z" fill="url(#gGold)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M32 24H20c0 12 5 18 13 19M68 24h12c0 12-5 18-13 19" fill="none" stroke="#2b1a0e" stroke-width="3" stroke-linecap="round"/>
+    <rect x="42" y="60" width="16" height="12" fill="url(#gGoldDeep)" stroke="#2b1a0e" stroke-width="2.8"/>
+    <rect x="28" y="72" width="44" height="10" rx="4" fill="url(#gGold)" stroke="#2b1a0e" stroke-width="3"/></symbol><symbol id="ui-profile" viewBox="0 0 100 100"><circle cx="50" cy="36" r="18" fill="#f3c892" stroke="#2b1a0e" stroke-width="3"/>
+    <path d="M18 84c0-18 14-28 32-28s32 10 32 28z" fill="#2f8cff" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/></symbol><symbol id="ui-lock" viewBox="0 0 100 100"><path d="M34 44V34a16 16 0 0 1 32 0v10" fill="none" stroke="#2b1a0e" stroke-width="6" stroke-linecap="round"/>
+    <rect x="24" y="44" width="52" height="38" rx="8" fill="url(#gSteel)" stroke="#2b1a0e" stroke-width="3"/>
+    <circle cx="50" cy="60" r="6" fill="#2b1a0e"/><rect x="47" y="60" width="6" height="12" fill="#2b1a0e"/></symbol><symbol id="ui-star" viewBox="0 0 100 100"><path d="M50 14 61 40l28 2-21 18 7 27-25-15-25 15 7-27L11 42l28-2z"
+          fill="url(#gGold)" stroke="#2b1a0e" stroke-width="3" stroke-linejoin="round"/></symbol><symbol id="ui-question" viewBox="0 0 100 100"><rect x="18" y="18" width="64" height="64" rx="14" fill="url(#gWood)" stroke="#2b1a0e" stroke-width="3"/>
+    <path d="M38 40a12 12 0 1 1 14 12v6" fill="none" stroke="#f3d9a0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="52" cy="70" r="4.5" fill="#f3d9a0"/></symbol></svg>
 <header id="top" hidden>
-  <a href="#/map" class="logo">🔨 مزادات</a>
+  <a href="#/map" class="logo"><svg class="ui"><use href="#ui-gavel"/></svg> مزادات</a>
   <div class="pills">
-    <a href="#/shop" class="pill" title="رصيدك المتاح"><span class="ic">🪙</span><b id="h-coins">٠</b><span class="plus">+</span></a>
-    <a href="#/profile" class="lvl" title="ملفك"><span id="h-avatar">🧔🏻</span><i id="h-level">١</i></a>
+    <a href="#/shop" class="pill" title="رصيدك المتاح"><img class="ic" src="/art/coin.webp" alt="" width="24" height="24"><b id="h-coins">٠</b><span class="plus">+</span></a>
+    <a href="#/profile" class="lvl" title="ملفك"><img id="h-avatar" src="/art/char_player.webp" alt="حسابي" width="40" height="40"><i id="h-level">١</i></a>
   </div>
 </header>
-<main id="app"><div class="splash">🔨<p>جاري التحميل…</p></div></main>
+<main id="app"><div class="splash"><svg class="ui"><use href="#ui-gavel"/></svg><p>جاري التحميل…</p></div></main>
 <nav id="nav" hidden>
-  <a href="#/map" data-v="map"><i>🗺️</i>الخريطة</a>
-  <a href="#/storage" data-v="storage"><i>📦</i>مخزني</a>
-  <a href="#/shop" data-v="shop"><i>🛒</i>المتجر</a>
-  <a href="#/leaderboard" data-v="leaderboard"><i>🏆</i>المتصدرون</a>
-  <a href="#/profile" data-v="profile"><i>👤</i>حسابي</a>
+  <a href="#/map" data-v="map"><svg class="ui"><use href="#ui-map"/></svg>الخريطة</a>
+  <a href="#/storage" data-v="storage"><svg class="ui"><use href="#ui-storage"/></svg>مخزني</a>
+  <a href="#/shop" data-v="shop"><svg class="ui"><use href="#ui-shop"/></svg>المتجر</a>
+  <a href="#/leaderboard" data-v="leaderboard"><svg class="ui"><use href="#ui-trophy"/></svg>المتصدرون</a>
+  <a href="#/profile" data-v="profile"><svg class="ui"><use href="#ui-profile"/></svg>حسابي</a>
 </nav>
 <div id="toasts"></div>
 <div id="modal" hidden></div>

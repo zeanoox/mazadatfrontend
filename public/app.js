@@ -10,10 +10,26 @@ const fmt = (n) => Number(n || 0).toLocaleString('ar-EG');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rarAr = (r) => S.meta?.rarities[r]?.ar || r;
 const catAr = (c) => S.meta?.categories[c]?.ar || c;
-const lotOf = (t) => S.meta?.lots[t] || { ar: 'مزاد', icon: '📦' };
+const lotOf = (t) => S.meta?.lots[t] || { ar: 'مزاد', icon: '📦', sprite: 'suitcase' };
 const stageOf = (k) => S.meta?.stages.find((s) => s.key === k);
 const now = () => Date.now() + S.skew;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+
+// ---------- art layer
+// Content (items, characters, cities, lots) is 3D-rendered PNG->WebP.
+// UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
+// `icon` is still sent by the API and is used as the fallback if a render
+// is ever missing, so a bad deploy degrades to the old look instead of blank.
+const ART = '/art/';
+function art(sprite, size, o = {}) {
+  const alt = esc(o.alt || '');
+  if (sprite) return `<img class="art ${o.cls || ''}" src="${ART}${sprite}.webp" width="${size}" height="${size}" alt="${alt}" loading="${o.eager ? 'eager' : 'lazy'}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'art fb',textContent:${JSON.stringify(o.fallback || '')}}))">`;
+  return `<span class="art fb ${o.cls || ''}" style="font-size:${Math.round(size * 0.78)}px">${o.fallback || ''}</span>`;
+}
+const coin = (size = 18) => `<img class="coin" src="${ART}coin.webp" width="${size}" height="${size}" alt="عملة">`;
+const ui = (n, cls = '') => `<svg class="ui ${cls}"><use href="#ui-${n}"/></svg>`;
+const stars = (n) => [0, 1, 2].map((i) => ui('star', i < n ? 'st' : 'st off')).join('');
 
 // ---------- sound (synthesized, no assets)
 let AC;
@@ -34,16 +50,16 @@ const SFX = { bid: () => tone([660, 880]), rival: () => tone([520], 0.06, 'squar
 function toast(msg, cls = '') { const t = document.createElement('div'); t.className = 'toast ' + cls; t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
 function modal(html, ribbon) { const m = $('#modal'); m.innerHTML = `<div class="mbox">${ribbon ? `<div class="ribbon">${ribbon}</div>` : ''}${html}</div>`; m.hidden = false; m.onclick = (e) => { if (e.target === m || e.target.closest('[data-close]')) closeModal(); }; }
 function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
-function confetti() { for (let i = 0; i < 40; i++) { const c = document.createElement('div'); c.className = 'confetti'; c.textContent = ['🪙', '✨', '🎉', '💎', '⭐'][i % 5]; c.style.left = Math.random() * 100 + 'vw'; c.style.animationDuration = 2 + Math.random() * 2 + 's'; c.style.animationDelay = Math.random() * 0.6 + 's'; document.body.append(c); setTimeout(() => c.remove(), 5000); } }
+function confetti() { const CC = ['#ffc83d', '#ff8a00', '#35e0cf', '#ff3d6e', '#7be36b']; for (let i = 0; i < 40; i++) { const c = document.createElement('div'); c.className = 'confetti'; c.style.background = CC[i % 5]; c.style.left = Math.random() * 100 + 'vw'; c.style.animationDuration = 2 + Math.random() * 2 + 's'; c.style.animationDelay = Math.random() * 0.6 + 's'; document.body.append(c); setTimeout(() => c.remove(), 5000); } }
 const toAr = (s) => String(s).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 function cdText(ms) { if (ms <= 0) return '٠٠:٠٠'; const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; const p = (n) => String(n).padStart(2, '0'); return toAr((h ? p(h) + ':' : '') + p(m) + ':' + p(x)); }
 const dateAr = (t) => new Date(t).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
-const starStr = (n) => '⭐'.repeat(n) + '☆'.repeat(3 - n);
+const starStr = (n) => stars(n);
 setInterval(() => {
   document.querySelectorAll('[data-end]').forEach((el) => {
     const start = +el.dataset.start || 0, end = +el.dataset.end, t = now();
-    if (start > t) { el.textContent = '⏳ ' + cdText(start - t); el.classList.remove('hot'); return; }
-    const left = end - t; el.textContent = '⏱️ ' + cdText(left); el.classList.toggle('hot', left > 0 && left < 15000);
+    if (start > t) { el.textContent = cdText(start - t); el.classList.remove('hot'); el.classList.add('soon'); return; }
+    const left = end - t; el.textContent = cdText(left); el.classList.remove('soon'); el.classList.toggle('hot', left > 0 && left < 15000);
   });
   S.roomTick?.();
 }, 250);
@@ -74,20 +90,23 @@ async function loadMap() { S.map = await call('/api/map'); return S.map; }
 const unlocked = (key) => !S.map || S.map.find((s) => s.key === key)?.unlocked;
 function paintHeader() {
   const u = S.me; if (!u) return;
-  $('#h-coins').textContent = fmt(u.available); $('#h-level').textContent = fmt(u.level); $('#h-avatar').textContent = u.avatar;
+  $('#h-coins').textContent = fmt(u.available); $('#h-level').textContent = fmt(u.level);
+  const av = $('#h-avatar'); if (av) av.src = ART + (u.sprite || 'char_player') + '.webp';
 }
 
 // ---------- the lot scene (drawn with CSS: suitcase, garage, container, warehouse, villa)
 function itemsHtml(items) {
-  return items.map((i) => (i.visible === false || i.hidden ? '<span class="box"><span>؟</span></span>' : `<span class="it r-${i.rarity}">${i.icon}<i class="gl"></i></span>`)).join('');
+  return items.map((i) => (i.visible === false || i.hidden
+    ? `<span class="box">${ui('question')}</span>`
+    : `<span class="it r-${i.rarity}">${art(i.sprite, 56, { fallback: i.icon, alt: i.name || '' })}<i class="gl"></i></span>`)).join('');
 }
 function bidderHtml(b, { top, up, me, bubble }) {
-  return `<div class="bd ${top ? 'top' : ''} ${up ? 'up' : ''} ${me ? 'me' : ''}">${bubble ? `<span class="bubble">🪙 ${fmt(bubble)}</span>` : ''}
-    <span class="paddle"><span>${toAr(String(b.paddle || 0).padStart(3, '0'))}</span></span><span class="face">${esc(b.avatar || '🙂')}</span><span class="nm">${me ? 'أنت' : esc(b.name)}</span></div>`;
+  return `<div class="bd ${top ? 'top' : ''} ${up ? 'up' : ''} ${me ? 'me' : ''}">${bubble ? `<span class="bubble">${coin(16)} ${fmt(bubble)}</span>` : ''}
+    <span class="paddle"><span>${toAr(String(b.paddle || 0).padStart(3, '0'))}</span></span><span class="face">${art(b.sprite || 'char_ghutra', 76, { fallback: b.avatar, alt: b.name || '' })}</span><span class="nm">${me ? 'أنت' : esc(b.name)}</span></div>`;
 }
 function scene(type, items, o = {}) {
   return `<div class="scene s-${type} ${o.big ? 'big' : ''}"><div class="room"></div>
-    ${o.price != null ? `<div class="tag ${o.bump ? 'bump' : ''}">🪙 ${fmt(o.price)}</div>` : ''}
+    ${o.price != null ? `<div class="tag ${o.bump ? 'bump' : ''}">${coin(24)} ${fmt(o.price)}</div>` : ''}
     <div class="items">${itemsHtml(items)}</div>${o.extra || ''}</div>`;
 }
 
@@ -98,20 +117,20 @@ function lotCard(a) {
   const hidden = (a.preview || []).filter((p) => p.hidden).length;
   return `<a class="card lot" href="#/room/${a.id}">
     ${scene(a.lot_type, a.preview || [], { price: a.current_bid || a.start_price, extra: `
-      <span class="corner s">${a.status === 'ended' ? `<span class="pillt">${a.winner_name ? '🏆 ' + esc(a.winner_name) : 'لم تُبع'}</span>` : `<span class="pillt cd" data-start="${a.starts_at}" data-end="${a.ends_at}"></span>`}</span>
-      ${a.featured ? '<span class="feat">⭐ مميز</span>' : ''}
-      ${locked ? `<div class="lock">🔒<br>افتح ${esc(st?.ar)} أولاً</div>` : ''}` })}
-    <div class="body"><div class="row"><span class="nm">${L.icon} ${L.ar}</span>${st ? `<span class="chip">${st.icon} ${st.ar}</span>` : ''}</div>
-      <div class="row"><span class="mut">القيمة المقدّرة</span><b>🪙 ${fmt(a.est_min)} – ${fmt(a.est_max)}</b></div>
-      <div class="row small"><span>📦 ${fmt((a.preview || []).length)} قطع${hidden ? ` (${fmt(hidden)} مخفية)` : ''}</span><span>${live ? '<b class="neg">● مباشر</b>' : a.status === 'ended' ? (a.total_value ? `قيمتها 🪙 ${fmt(a.total_value)}` : '') : '⏳ قادم'}</span></div>
+      <span class="corner s">${a.status === 'ended' ? `<span class="pillt">${a.winner_name ? ui('trophy') + ' ' + esc(a.winner_name) : 'لم تُبع'}</span>` : `<span class="pillt cd" data-start="${a.starts_at}" data-end="${a.ends_at}"></span>`}</span>
+      ${a.featured ? `<span class="feat">${ui('star')} مميز</span>` : ''}
+      ${locked ? `<div class="lock">${ui('lock', 'big')}<br>افتح ${esc(st?.ar)} أولاً</div>` : ''}` })}
+    <div class="body"><div class="row"><span class="nm">${art(L.sprite, 26, { fallback: L.icon, cls: 'inl' })} ${L.ar}</span>${st ? `<span class="chip">${art(st.sprite, 20, { fallback: st.icon, cls: 'inl' })} ${st.ar}</span>` : ''}</div>
+      <div class="row"><span class="mut">القيمة المقدّرة</span><b>${coin(16)} ${fmt(a.est_min)} – ${fmt(a.est_max)}</b></div>
+      <div class="row small"><span>${fmt((a.preview || []).length)} قطع${hidden ? ` (${fmt(hidden)} مخفية)` : ''}</span><span>${live ? '<b class="neg">● مباشر</b>' : a.status === 'ended' ? (a.total_value ? `قيمتها ${coin(14)} ${fmt(a.total_value)}` : '') : 'قادم'}</span></div>
     </div></a>`;
 }
 function itemCard(i, { locked, sell } = {}) {
   return `<div class="card icard r-${i.rarity} ${locked ? 'locked' : ''}" style="box-shadow:0 6px 0 var(--ink),inset 0 0 0 4px var(--r)">
-    <div class="e">${i.icon}</div><div class="n">${esc(i.name)}</div>
+    <div class="e">${art(i.sprite, 92, { fallback: i.icon, alt: i.name })}</div><div class="n">${esc(i.name)}</div>
     <div style="margin:4px 0"><span class="chip rar">${rarAr(i.rarity)}</span> ${i.condition && !locked ? `<span class="chip">${S.meta.conditions[i.condition]?.ar || ''}</span>` : ''}</div>
-    ${locked ? '' : `<div class="price disp" style="font-size:20px">🪙 ${fmt(i.value)}</div>`}
-    ${sell ? `<button class="btn ok sm full" data-sell="${i.id}" style="margin-top:6px">بيع 🪙 ${fmt(i.value)}</button>` : ''}
+    ${locked ? '' : `<div class="price disp" style="font-size:20px">${coin(17)} ${fmt(i.value)}</div>`}
+    ${sell ? `<button class="btn ok sm full" data-sell="${i.id}" style="margin-top:6px">بيع ${coin(15)} ${fmt(i.value)}</button>` : ''}
     ${i.sold_price ? `<div class="small mut">بِيعت بـ ${fmt(i.sold_price)}</div>` : ''}</div>`;
 }
 
@@ -121,21 +140,22 @@ const V = {};
 V.login = () => {
   let mode = 'login';
   const draw = () => {
-    app.innerHTML = `<div class="auth"><div class="hero">🔨</div><h1 class="title" style="text-align:center;font-size:52px">مزادات</h1>
-    <p style="text-align:center;color:#fff;font-weight:800;text-shadow:0 2px 0 var(--ink)">زايد على حقائب وكراجات وحاويات مجهولة… اكتشف الكنوز بداخلها، بِعها واصنع ثروتك! 🧳🚢🏰</p>
+    app.innerHTML = `<div class="auth"><div class="hero">${ui('gavel')}</div><h1 class="title" style="text-align:center;font-size:52px">مزادات</h1>
+    <p style="text-align:center;color:#fff;font-weight:800;text-shadow:0 2px 0 var(--ink)">زايد على حقائب وكراجات وحاويات مجهولة… اكتشف الكنوز بداخلها، بِعها واصنع ثروتك!</p>
+    <div class="herorow">${art('suitcase', 54, { alt: '' })}${art('container', 54, { alt: '' })}${art('chest', 54, { alt: '' })}</div>
     <form id="f" class="panel" style="margin-top:16px"><div class="tabs"><button type="button" data-m="login" class="${mode === 'login' ? 'on' : ''}">تسجيل الدخول</button><button type="button" data-m="register" class="${mode === 'register' ? 'on' : ''}">حساب جديد</button></div>
     ${mode === 'register' ? `<label>اسم المستخدم</label><input class="inp" name="username" required minlength="3" maxlength="20" autocomplete="username">
       <label>البريد الإلكتروني</label><input class="inp" name="email" type="email" required autocomplete="email">`
       : `<label>اسم المستخدم أو البريد</label><input class="inp" name="login" required autocomplete="username">`}
     <label>كلمة المرور</label><input class="inp" name="password" type="password" required minlength="8" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
-    <div class="err" id="err"></div><button class="btn pri full xl" id="sb">${mode === 'login' ? 'ادخل اللعبة' : 'ابدأ واحصل على ٥٬٠٠٠ 🪙'}</button>
+    <div class="err" id="err"></div><button class="btn pri full xl" id="sb">${mode === 'login' ? 'ادخل اللعبة' : `ابدأ واحصل على ٥٬٠٠٠ ${coin(18)}`}</button>
     <p class="mut small" style="margin-top:12px;text-align:center">العملات والعناصر افتراضية بالكامل ولا يمكن استبدالها بأموال حقيقية.</p></form></div>`;
     app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { mode = b.dataset.m; draw(); }));
     $('#f').onsubmit = async (e) => {
       e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target)); $('#sb').disabled = true; $('#err').textContent = '';
       try {
         const r = await call('/api/auth/' + mode, { body: fd }); saveTokens(r); S.me = r.user; paintHeader(); location.hash = '#/map';
-        if (mode === 'register') { toast('مرحباً بك! حصلت على هدية التسجيل 🎁', 'gold'); SFX.reward(); setTimeout(tutorial, 900); }
+        if (mode === 'register') { toast('مرحباً بك! حصلت على هدية التسجيل', 'gold'); SFX.reward(); setTimeout(tutorial, 900); }
         else if (S.me.daily_available) setTimeout(dailyModal, 900);
       } catch (er) { $('#err').textContent = er.message; $('#sb').disabled = false; }
     };
@@ -144,54 +164,95 @@ V.login = () => {
 };
 
 function tutorial() {
-  modal(`<div class="em">🧳📦🔨</div><h2 style="justify-content:center">كيف تلعب؟</h2>
+  modal(`<div class="em">${art('suitcase', 72, { alt: '' })}${art('chest', 72, { alt: '' })}</div><h2 style="justify-content:center">كيف تلعب؟</h2>
     <div class="list" style="text-align:start">
-      <div class="li">🗺️<div class="grow"><b>اختر مدينة من الخريطة</b><div class="small mut">ابدأ من الرياض وافتح مدناً جديدة بالفوز في المزادات</div></div></div>
-      <div class="li">👀<div class="grow"><b>افحص المزاد</b><div class="small mut">بعض القطع ظاهرة والباقي داخل صناديق 📦 — والقيمة المقدّرة تساعدك</div></div></div>
-      <div class="li">🙋<div class="grow"><b>ارفع لوحتك وزايد</b><div class="small mut">نافس المزايدين قبل «مرة ثالثة… بيعت!»</div></div></div>
-      <div class="li">💰<div class="grow"><b>افتح الغنيمة وبِعها</b><div class="small mut">إذا كانت القيمة أعلى مما دفعت فقد ربحت!</div></div></div>
+      <div class="li">${ui('map', 'li')}<div class="grow"><b>اختر مدينة من الخريطة</b><div class="small mut">ابدأ من الرياض وافتح مدناً جديدة بالفوز في المزادات</div></div></div>
+      <div class="li">${ui('question', 'li')}<div class="grow"><b>افحص المزاد</b><div class="small mut">بعض القطع ظاهرة والباقي مخفي — والقيمة المقدّرة تساعدك</div></div></div>
+      <div class="li">${ui('gavel', 'li')}<div class="grow"><b>ارفع لوحتك وزايد</b><div class="small mut">نافس المزايدين قبل «مرة ثالثة… بيعت!»</div></div></div>
+      <div class="li">${ui('storage', 'li')}<div class="grow"><b>افتح الغنيمة وبِعها</b><div class="small mut">إذا كانت القيمة أعلى مما دفعت فقد ربحت!</div></div></div>
     </div><button class="btn pri full xl" style="margin-top:14px" data-close id="tgo">هيا نبدأ!</button>`, 'أهلاً بالمزايد الجديد');
   $('#tgo').addEventListener('click', () => { if (S.me?.daily_available) setTimeout(dailyModal, 400); });
 }
 
+
+// ---------- world geography
+// Coastlines and cities live in ONE lon/lat space and are projected together,
+// so every city lands in its true position instead of a hand-tuned percentage.
+const B = { lon0: -18, lon1: 59, lat0: 40.5, lat1: 11 };
+const VW = 1000, VH = Math.round(VW * (B.lat0 - B.lat1) / (B.lon1 - B.lon0) / Math.cos((B.lat0 + B.lat1) / 2 * Math.PI / 180));
+const prj = (lon, lat) => [(lon - B.lon0) / (B.lon1 - B.lon0) * VW, (B.lat0 - lat) / (B.lat0 - B.lat1) * VH];
+const ring = (a, close = true) => 'M' + a.map(([x, y]) => prj(x, y).map((n) => n.toFixed(1)).join(',')).join('L') + (close ? 'Z' : '');
+const AFRICA = [[-17,11],[-17.4,14.7],[-16.5,16.5],[-16,19.4],[-14.8,21.3],[-13.2,23.7],[-12.9,27.1],[-11.4,28.4],[-9.8,30.4],[-9.3,32.1],[-8.5,33.3],[-7.6,33.6],[-6.8,34],[-6,35.2],[-5,35.4],[-3,35.3],[-1.2,35.7],[0.6,35.8],[3.1,36.8],[5.8,36.9],[8.2,37],[10.2,37.1],[11.1,35.6],[10.7,34],[11.1,33.5],[13.2,32.9],[15.2,32.4],[17.5,31.2],[19.1,30.3],[20.1,32],[21.9,32.9],[24,32.1],[25.2,31.6],[27.2,31.3],[29.9,31.2],[31.2,31.4],[32.3,31.2],[32.6,29.9],[33.6,28],[34.6,27.5],[35.6,24.1],[36.9,22],[37.5,18.6],[39,15.5],[41,14.6],[43.1,12.7],[43.5,11]];
+const ARABIA = [[32.6,29.9],[35,28.1],[36.6,25.6],[38,24.1],[39.2,21.5],[40.6,19.5],[41.8,17.5],[42.6,16],[43.3,12.7],[45,12.8],[48.2,14],[51,15.5],[52.2,17],[54,17],[55.2,17.6],[56.3,18.8],[57.8,20.5],[59.8,22.5],[58.6,23.6],[56.4,24.9],[56.2,26.1],[55.3,25.2],[54.4,24.5],[52.6,24.2],[51.6,24.6],[51.5,25.4],[50.8,25.6],[50.2,26.7],[49.6,27.1],[48.8,28.5],[48,29.4],[47.7,30],[47,30.6],[44,33.1],[42,33.6],[40,34.6],[38,36.4],[36,36],[35.5,33.9],[35.1,32.5],[34.5,31.5],[33.5,31.2],[32.3,31.2]];
+const EURASIA = [[-9.5,40.5],[-6.5,37],[-5.6,36],[-2.1,36.7],[0.9,38.8],[3.3,42.4],[6,43.1],[9,44.4],[12.4,44.2],[13.5,45.7],[16,43.5],[19,42],[21,40],[23,40.5],[26,40],[28.5,40.6],[31,41],[36,41.5],[41,42.5],[41,40.5],[36,36.5],[38,36.4],[40,34.6],[42,33.6],[44,33.1],[47,30.6],[49,30.2],[52,28],[55,26.5],[56.4,26.6],[57.5,25.6],[59,25.2],[59,40.5]];
+const NILE = [[31.2,31.4],[31.1,30.4],[31.2,29.3],[32,27.2],[32.9,25.7],[32.7,24.1],[31.3,22],[30.5,20],[32.5,18],[33,15.6]];
+const smoothRing = (a) => {
+  const p = a.map(([x, y]) => prj(x, y));
+  if (p.length < 3) return ring(a, false);
+  let d = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const q0 = p[i - 1] || p[i], q1 = p[i], q2 = p[i + 1], q3 = p[i + 2] || q2;
+    d += `C${(q1[0] + (q2[0] - q0[0]) / 6).toFixed(1)},${(q1[1] + (q2[1] - q0[1]) / 6).toFixed(1)} ${(q2[0] - (q3[0] - q1[0]) / 6).toFixed(1)},${(q2[1] - (q3[1] - q1[1]) / 6).toFixed(1)} ${q2[0].toFixed(1)},${q2[1].toFixed(1)}`;
+  }
+  return d;
+};
+
 // World map: cities are stages connected by a winding road.
 V.map = async () => {
-  app.innerHTML = '<div class="splash">🗺️<p>جاري تحميل الخريطة…</p></div>';
+  app.innerHTML = `<div class="splash">${ui('map')}<p>جاري تحميل الخريطة…</p></div>`;
   const [map, d] = await Promise.all([loadMap(), call('/api/auctions')]);
   S.skew = d.now - Date.now();
   const cur = [...map].reverse().find((s) => s.unlocked) || map[0];
-  const road = map.map((s) => `${s.x},${s.y}`).join(' ');
-  const doneRoad = map.filter((s) => s.unlocked).map((s) => `${s.x},${s.y}`).join(' ');
   const totalStars = map.reduce((t, s) => t + s.stars, 0);
-  app.innerHTML = `<div class="row" style="margin-bottom:10px"><h1 class="title" style="margin:0">🗺️ خريطة المزادات</h1><span class="pillt" style="font-size:18px">⭐ ${fmt(totalStars)} / ${fmt(map.length * 3)}</span></div>
-    <div class="map">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0,4 C8,6 20,12 30,22 C34,34 31,52 26,70 C22,84 16,94 12,100 L0,100 Z" fill="#f4d58d" stroke="#2b1a0e" stroke-width="3" vector-effect="non-scaling-stroke"/>
-        <path d="M34,10 C44,6 52,10 54,22 C64,20 74,22 80,30 C88,40 96,58 99,76 C92,92 72,99 54,94 C46,84 40,66 36,46 C34,34 32,22 34,10 Z" fill="#f4d58d" stroke="#2b1a0e" stroke-width="3" vector-effect="non-scaling-stroke"/>
-        <path d="M40,30 C50,28 60,34 66,44 C70,56 64,70 56,80 C50,70 44,56 40,30 Z" fill="#eac476" opacity=".7"/>
-        <path d="M4,30 C10,26 18,30 20,40 C16,46 8,44 4,30 Z" fill="#eac476" opacity=".7"/>
-        <polyline points="${road}" fill="none" stroke="#2b1a0e" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".55"/>
-        <polyline points="${road}" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="2 10" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-        <polyline points="${doneRoad}" fill="none" stroke="#ffc83d" stroke-width="5" stroke-dasharray="2 10" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+  const geo = map.filter((s) => typeof s.lon === 'number');
+
+  // Frame only what the player has opened (plus the next city), so the map
+  // literally widens as the journey does instead of showing empty ocean.
+  const shown = geo.filter((s, i) => s.unlocked || i === geo.findIndex((x) => !x.unlocked));
+  const pad = 5.5;
+  const box = shown.length
+    ? { l: Math.min(...shown.map((s) => s.lon)) - pad * 1.6, r: Math.max(...shown.map((s) => s.lon)) + pad * 1.6,
+        b: Math.min(...shown.map((s) => s.lat)) - pad, t: Math.max(...shown.map((s) => s.lat)) + pad }
+    : { l: B.lon0, r: B.lon1, b: B.lat1, t: B.lat0 };
+  const [vx0, vy1] = prj(Math.max(B.lon0, box.l), Math.max(B.lat1, box.b));
+  const [vx1, vy0] = prj(Math.min(B.lon1, box.r), Math.min(B.lat0, box.t));
+  const vb = `${vx0.toFixed(0)} ${vy0.toFixed(0)} ${(vx1 - vx0).toFixed(0)} ${(vy1 - vy0).toFixed(0)}`;
+  const span = (vx1 - vx0) / VW;
+  const scale = Math.max(0.52, Math.min(1, 0.36 / Math.max(span, 0.0001)));
+  const road = geo.map((s) => [s.lon, s.lat]);
+  const done = geo.filter((s) => s.unlocked).map((s) => [s.lon, s.lat]);
+  const pos = (s) => {
+    const [x, y] = prj(s.lon, s.lat);
+    return { left: ((x - vx0) / (vx1 - vx0) * 100).toFixed(2) + '%', top: ((y - vy0) / (vy1 - vy0) * 100).toFixed(2) + '%' };
+  };
+
+  app.innerHTML = `<div class="row" style="margin-bottom:10px"><h1 class="title" style="margin:0">خريطة المزادات</h1><span class="pillt" style="font-size:18px">${ui('star')} ${fmt(totalStars)} / ${fmt(map.length * 3)}</span></div>
+    <div class="map" style="--ns:${scale.toFixed(2)}">
+      <svg class="world" viewBox="${vb}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs><linearGradient id="mapSand" x1="0" y1="0" x2=".2" y2="1">
+          <stop offset="0" stop-color="#ffe6b8"/><stop offset=".55" stop-color="#e3b374"/><stop offset="1" stop-color="#b98c48"/></linearGradient></defs>
+        <rect class="sea" x="-200" y="-200" width="${VW + 400}" height="${VH + 400}"/>
+        <path class="land eu" d="${ring(EURASIA)}"/>
+        <path class="land" d="${ring(AFRICA)}"/>
+        <path class="land" d="${ring(ARABIA)}"/>
+        <path class="water" d="${ring(NILE, false)}"/>
+        <path class="road" d="${smoothRing(road)}"/>
+        ${done.length > 1 ? `<path class="road-done" d="${smoothRing(done)}"/>` : ''}
       </svg>
-      <span class="boat" style="top:88%">⛴️</span><span class="boat" style="top:6%;animation-duration:46s;animation-delay:-20s">🚤</span>
-      <span class="cloud" style="top:12%">☁️</span><span class="cloud" style="top:62%;animation-duration:70s;animation-delay:-30s">☁️</span>
-      <span style="position:absolute;top:64%;left:56%;font-size:26px">🐪</span><span style="position:absolute;top:42%;left:14%;font-size:24px">🌴</span><span style="position:absolute;top:86%;left:72%;font-size:24px">🌵</span><span style="position:absolute;top:24%;left:56%;font-size:22px">🌴</span>
-      ${map.map((s) => `<a class="node ${s.unlocked ? '' : 'locked'} ${s.key === cur.key ? 'cur' : ''}" style="left:${s.x}%;top:${s.y}%" href="${s.unlocked ? '#/stage/' + s.key : '#/map'}" data-locked="${s.unlocked ? '' : s.index}">
-        ${s.key === cur.key ? `<span class="me">${esc(S.me.avatar)}</span>` : ''}
-        <span class="pin">${s.icon}<span class="num">${fmt(s.index)}</span>${s.unlocked && s.live ? `<span class="live">● ${fmt(s.live)}</span>` : ''}</span>
-        <span class="lbl">${s.ar}</span><span class="stars">${s.unlocked ? starStr(s.stars) : ''}</span></a>`).join('')}
+      ${geo.map((s) => { const q = pos(s); return `<a class="node ${s.unlocked ? '' : 'locked'} ${s.key === cur.key ? 'cur' : ''}" style="left:${q.left};top:${q.top}" href="${s.unlocked ? '#/stage/' + s.key : '#/map'}" data-locked="${s.unlocked ? '' : s.index}">
+        <span class="pin">${art(s.sprite, 44, { fallback: s.icon, alt: s.ar })}<span class="num">${fmt(s.index)}</span>${s.unlocked && s.live ? `<span class="live">● ${fmt(s.live)}</span>` : ''}${s.unlocked ? '' : ui('lock', 'pinlock')}</span>
+        <span class="lbl">${s.ar}</span><span class="starrow">${s.unlocked ? stars(s.stars) : ''}</span></a>`; }).join('')}
     </div>
     <div class="panel" style="margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <span style="font-size:44px">${cur.icon}</span><div style="flex:1;min-width:180px"><b class="disp" style="font-size:24px">المرحلة ${fmt(cur.index)}: ${cur.ar}</b>
+      ${art(cur.sprite, 64, { fallback: cur.icon, alt: cur.ar })}<div style="flex:1;min-width:180px"><b class="disp" style="font-size:24px">المرحلة ${fmt(cur.index)}: ${cur.ar}</b>
       <div class="progress" style="background:#ddd"><i style="width:${Math.min(100, (cur.wins / cur.goal) * 100)}%"></i><span style="color:#fff">${fmt(Math.min(cur.wins, cur.goal))} / ${fmt(cur.goal)} فوز ${cur.index < map.length ? 'لفتح المدينة التالية' : ''}</span></div></div>
       <a class="btn pri xl" href="#/stage/${cur.key}">العب الآن ▶</a></div>
-    ${S.me.daily_available ? '<button class="btn ok full" id="dly" style="margin-top:14px">🎁 استلم المكافأة اليومية</button>' : ''}
-    <h2 class="title">🔥 مزادات مباشرة في مدنك</h2>
+    ${S.me.daily_available ? `<button class="btn ok full" id="dly" style="margin-top:14px">استلم المكافأة اليومية</button>` : ''}
+    <h2 class="title">مزادات مباشرة في مدنك</h2>
     <div class="grid">${d.live.filter((a) => unlocked(a.location)).slice(0, 6).map(lotCard).join('') || '<div class="empty">لا توجد مزادات مباشرة حالياً</div>'}</div>`;
   app.querySelectorAll('[data-locked]').forEach((n) => n.dataset.locked && (n.onclick = (e) => {
     e.preventDefault(); const s = map[+n.dataset.locked - 1], p = map[+n.dataset.locked - 2];
-    toast(`🔒 افتح ${s.ar} بالفوز بـ ${fmt(p.goal)} مزادات في ${p.ar}`, 'bad');
+    toast(`افتح ${s.ar} بالفوز بـ ${fmt(p.goal)} مزادات في ${p.ar}`, 'bad');
   }));
   const b = $('#dly'); if (b) b.onclick = dailyModal;
   clearTimeout(S.lobbyT); S.lobbyT = setTimeout(() => { if (/^#\/(map)?$/.test(location.hash || '#/')) render(); }, 20000);
@@ -203,33 +264,33 @@ V.stage = async (key) => {
   if (!st) { location.hash = '#/map'; return; }
   const d = await call('/api/auctions?stage=' + key); S.skew = d.now - Date.now();
   app.innerHTML = `<a href="#/map" class="btn sm">→ الخريطة</a>
-    <div class="stage-hero" style="margin-top:12px;--c1:${st.c1};--c2:${st.c2}"><span class="big">${st.icon}</span>
-      <div class="row" style="justify-content:flex-start;gap:10px"><span style="font-size:54px;filter:drop-shadow(0 4px 0 var(--ink))">${st.icon}</span>
+    <div class="stage-hero" style="margin-top:12px;--c1:${st.c1};--c2:${st.c2}"><span class="big">${art(st.sprite, 190, { fallback: st.icon, alt: '' })}</span>
+      <div class="row" style="justify-content:flex-start;gap:10px">${art(st.sprite, 62, { fallback: st.icon, alt: st.ar })}
       <div><div class="disp" style="font-size:18px;text-shadow:0 2px 0 var(--ink)">المرحلة ${fmt(st.index)}</div><h1>${st.ar}</h1></div>
       <span class="disp" style="margin-inline-start:auto;font-size:26px;filter:drop-shadow(0 2px 0 var(--ink))">${starStr(st.stars)}</span></div>
-      <div class="disp" style="text-shadow:0 2px 0 var(--ink);margin-top:6px">المزادات هنا: ${st.lots.map((t) => lotOf(t).icon + ' ' + lotOf(t).ar).join(' · ')}</div>
-      <div class="progress"><i style="width:${Math.min(100, (st.wins / st.goal) * 100)}%"></i><span>${fmt(st.wins)} / ${fmt(st.goal)} فوز ${st.done ? '✅ مكتملة' : ''}</span></div></div>
-    ${!st.unlocked ? '<div class="empty" style="margin-top:14px">🔒 هذه المدينة مقفلة</div>' : ''}
-    <h2 class="title">🔴 مباشر الآن</h2><div class="grid">${d.live.map(lotCard).join('') || '<div class="empty">ستبدأ مزادات جديدة خلال لحظات…</div>'}</div>
-    ${d.upcoming.length ? `<h2 class="title">⏳ قريباً</h2><div class="grid">${d.upcoming.map(lotCard).join('')}</div>` : ''}
-    ${d.ended.length ? `<h2 class="title">🏁 انتهت مؤخراً</h2><div class="grid">${d.ended.map(lotCard).join('')}</div>` : ''}`;
+      <div class="disp lotrow" style="text-shadow:0 2px 0 var(--ink);margin-top:6px">المزادات هنا: ${st.lots.map((t) => art(lotOf(t).sprite, 26, { fallback: lotOf(t).icon, cls: 'inl' }) + ' ' + lotOf(t).ar).join(' · ')}</div>
+      <div class="progress"><i style="width:${Math.min(100, (st.wins / st.goal) * 100)}%"></i><span>${fmt(st.wins)} / ${fmt(st.goal)} فوز ${st.done ? '— مكتملة' : ''}</span></div></div>
+    ${!st.unlocked ? `<div class="empty" style="margin-top:14px">${ui('lock')} هذه المدينة مقفلة</div>` : ''}
+    <h2 class="title"><span class="dot live"></span> مباشر الآن</h2><div class="grid">${d.live.map(lotCard).join('') || '<div class="empty">ستبدأ مزادات جديدة خلال لحظات…</div>'}</div>
+    ${d.upcoming.length ? `<h2 class="title">قريباً</h2><div class="grid">${d.upcoming.map(lotCard).join('')}</div>` : ''}
+    ${d.ended.length ? `<h2 class="title">انتهت مؤخراً</h2><div class="grid">${d.ended.map(lotCard).join('')}</div>` : ''}`;
   clearTimeout(S.lobbyT); S.lobbyT = setTimeout(() => { if (location.hash === '#/stage/' + key) render(); }, 15000);
 };
 
 function dailyModal() {
   const s = S.me.last_daily && new Date(Date.now() - 864e5).toISOString().slice(0, 10) === S.me.last_daily ? Math.min(S.me.daily_streak + 1, 7) : 1;
-  modal(`<div class="em">🎁</div><p class="mut" style="font-weight:700">ادخل يومياً لزيادة مكافأتك حتى اليوم السابع!</p>
-    <div class="days">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<div class="${d <= s ? 'on' : ''}">يوم ${fmt(d)}<br>🪙${fmt(400 + d * 100)}</div>`).join('')}</div>
-    <button class="btn ok full xl" id="claim">استلم 🪙 ${fmt(400 + s * 100)}</button><div class="err" id="cerr"></div>`, 'المكافأة اليومية');
+  modal(`<div class="em">${art('chest', 86, { alt: '' })}</div><p class="mut" style="font-weight:700">ادخل يومياً لزيادة مكافأتك حتى اليوم السابع!</p>
+    <div class="days">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<div class="${d <= s ? 'on' : ''}">يوم ${fmt(d)}<br>${coin(14)}${fmt(400 + d * 100)}</div>`).join('')}</div>
+    <button class="btn ok full xl" id="claim">استلم ${coin(18)} ${fmt(400 + s * 100)}</button><div class="err" id="cerr"></div>`, 'المكافأة اليومية');
   $('#claim').onclick = async () => {
-    try { const r = await call('/api/daily', { method: 'POST' }); S.me = r.user; paintHeader(); closeModal(); SFX.reward(); confetti(); toast(`+${fmt(r.amount)} 🪙`, 'gold'); if (/map/.test(location.hash)) render(); }
+    try { const r = await call('/api/daily', { method: 'POST' }); S.me = r.user; paintHeader(); closeModal(); SFX.reward(); confetti(); toast(`+${fmt(r.amount)}`, 'gold'); if (/map/.test(location.hash)) render(); }
     catch (e) { $('#cerr').textContent = e.message; }
   };
 }
 
 V.room = async (id) => {
   let st = null, pending = null, rid = 0, tries = 0, endedShown = false, alive = true, up = null, lastCall = '';
-  app.innerHTML = '<div class="splash">🔨<p>جاري الدخول إلى قاعة المزاد…</p></div>';
+  app.innerHTML = `<div class="splash">${ui('gavel')}<p>جاري الدخول إلى قاعة المزاد…</p></div>`;
   if (!S.map) await loadMap().catch(() => {});
   const connect = () => {
     const ws = new WebSocket(`${WSB}/ws/${id}?token=${encodeURIComponent(S.access)}`);
@@ -242,7 +303,7 @@ V.room = async (id) => {
         const ev = m.event;
         if (ev?.kind === 'bid') {
           up = { name: ev.name, amount: ev.amount, at: Date.now() };
-          if (ev.name !== S.me.username) { if (ev.outbid === S.me.username) { SFX.outbid(); toast(`⚠️ ${ev.name} زايد عليك!`, 'bad'); loadMe(); } else SFX.rival(); }
+          if (ev.name !== S.me.username) { if (ev.outbid === S.me.username) { SFX.outbid(); toast(`${ev.name} زايد عليك!`, 'bad'); loadMe(); } else SFX.rival(); }
           if (ev.extended) toast('⏱️ مزايدة متأخرة! تم تمديد الوقت', 'gold');
         }
         draw(prev);
@@ -271,7 +332,7 @@ V.room = async (id) => {
     const el = $('#call'); if (!el || !st) return;
     const a = st.a, left = a.ends_at - now();
     let txt = '';
-    if (a.status === 'ended') txt = a.winner_name ? '🔨 بيعت!' : 'لم تُبع';
+    if (a.status === 'ended') txt = a.winner_name ? 'بيعت!' : 'لم تُبع';
     else if (a.status === 'open' && a.starts_at <= now() && left <= 10000 && left > 0) txt = left > 6700 ? 'مرة أولى!' : left > 3400 ? 'مرة ثانية!' : 'مرة ثالثة…';
     if (txt !== lastCall) { lastCall = txt; el.innerHTML = txt ? `<div class="call">${txt}</div>` : ''; if (txt) SFX.gavel(); }
   };
@@ -279,14 +340,14 @@ V.room = async (id) => {
     const a = st.a, mine = a.winner_name === S.me.username, joined = st.bids.some((b) => b.name === S.me.username);
     if (!mine && !joined) return;
     const total = st.lot.reduce((s, i) => s + (i.value || 0), 0), paid = a.final_price || 0, profit = total - paid;
-    const cards = st.lot.map((i, k) => `<div class="flip r-${i.rarity}" id="fl${k}"><div class="in"><div class="f">؟</div><div class="b"><div class="e">${i.icon}</div><div class="n">${esc(i.name)}</div><span class="chip" style="font-size:11px">${i.cond_ar || ''}</span><div class="v">🪙 ${fmt(i.value)}</div></div></div></div>`).join('');
+    const cards = st.lot.map((i, k) => `<div class="flip r-${i.rarity}" id="fl${k}"><div class="in"><div class="f">${ui('question')}</div><div class="b"><div class="e">${art(i.sprite, 64, { fallback: i.icon, alt: i.name })}</div><div class="n">${esc(i.name)}</div><span class="chip" style="font-size:11px">${i.cond_ar || ''}</span><div class="v">${coin(15)} ${fmt(i.value)}</div></div></div></div>`).join('');
     if (mine) {
       SFX.win(); confetti();
-      modal(`<p style="font-weight:800">فزت بـ ${lotOf(a.lot_type).icon} ${lotOf(a.lot_type).ar} مقابل <span class="price">🪙 ${fmt(paid)}</span></p>
+      modal(`<p style="font-weight:800">فزت بـ ${art(lotOf(a.lot_type).sprite, 26, { cls: 'inl' })} ${lotOf(a.lot_type).ar} مقابل <span class="price">${coin(17)} ${fmt(paid)}</span></p>
         <div class="reveal-grid">${cards}</div>
         <div id="sum" style="opacity:0;transition:opacity .4s"><div class="summary"><div><span class="small">القيمة</span><b class="price">${fmt(total)}</b></div><div><span class="small">دفعت</span><b>${fmt(paid)}</b></div><div><span class="small">${profit >= 0 ? 'الربح' : 'الخسارة'}</span><b class="${profit >= 0 ? 'pos' : 'neg'}">${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}</b></div></div>
-        <div class="row" style="margin-top:14px"><button class="btn" data-close>احتفظ بها 📦</button><button class="btn ok" id="sellall">بيع الكل 🪙 ${fmt(total)}</button></div></div>
-        <button class="btn pri full xl" id="openit" style="margin-top:6px">افتح الغنيمة! 🔓</button>`, '🏆 مبروك!');
+        <div class="row" style="margin-top:14px"><button class="btn" data-close>احتفظ بها</button><button class="btn ok" id="sellall">بيع الكل ${coin(16)} ${fmt(total)}</button></div></div>
+        <button class="btn pri full xl" id="openit" style="margin-top:6px">افتح الغنيمة!</button>`, 'مبروك!');
       $('#openit').onclick = async () => {
         $('#openit').remove();
         for (let k = 0; k < st.lot.length; k++) { await sleep(450); $('#fl' + k)?.classList.add('open'); SFX.flip(); }
@@ -297,17 +358,17 @@ V.room = async (id) => {
         const inv = await call('/api/inventory');
         const ids = inv.filter((i) => i.auction_id === a.id && !i.sold_at).map((i) => i.id);
         if (!ids.length) { closeModal(); return; }
-        const r = await call('/api/inventory/sell', { body: { ids } }); S.me = r.user; paintHeader(); closeModal(); SFX.coin(); toast(`💰 بعت ${fmt(r.sold)} قطع بـ ${fmt(r.amount)} 🪙`, 'gold');
+        const r = await call('/api/inventory/sell', { body: { ids } }); S.me = r.user; paintHeader(); closeModal(); SFX.coin(); toast(`بعت ${fmt(r.sold)} قطع بـ ${fmt(r.amount)}`, 'gold');
       };
       const before = (S.map || []).filter((s) => s.unlocked).length;
       await loadMe(); await loadMap();
       const opened = S.map.filter((s) => s.unlocked);
-      if (opened.length > before) setTimeout(() => { const n = opened[opened.length - 1]; toast(`🎉 فتحت مدينة جديدة: ${n.ar}!`, 'gold'); SFX.reward(); }, 2500);
+      if (opened.length > before) setTimeout(() => { const n = opened[opened.length - 1]; toast(`فتحت مدينة جديدة: ${n.ar}!`, 'gold'); SFX.reward(); }, 2500);
     } else {
       SFX.lose();
-      modal(`<p style="font-weight:800">فاز <b>${esc(a.winner_name || 'لا أحد')}</b> بسعر 🪙 ${fmt(paid)}</p><p class="mut">هذا ما كان بداخلها:</p>
+      modal(`<p style="font-weight:800">فاز <b>${esc(a.winner_name || 'لا أحد')}</b> بسعر ${coin(17)} ${fmt(paid)}</p><p class="mut">هذا ما كان بداخلها:</p>
         <div class="reveal-grid">${cards.replace(/class="flip /g, 'class="flip open ')}</div>
-        <p class="disp" style="font-size:20px">القيمة الحقيقية 🪙 ${fmt(total)} ${total < paid ? '— خسر الفائز! 😅' : '— صفقة رابحة للفائز'}</p>
+        <p class="disp" style="font-size:20px">القيمة الحقيقية ${coin(18)} ${fmt(total)} ${total < paid ? '— خسر الفائز!' : '— صفقة رابحة للفائز'}</p>
         <p class="mut small">تمت إعادة عملاتك المحجوزة إلى رصيدك.</p><a class="btn pri full" style="margin-top:12px" href="#/stage/${a.location}" data-close>مزاد آخر</a>`, 'انتهى المزاد');
       loadMe();
     }
@@ -320,30 +381,30 @@ V.room = async (id) => {
     const locked = !unlocked(a.location);
     const dis = !live || !!pending || mine || locked;
     const people = [...st.bidders];
-    if (!people.some((b) => b.name === S.me.username)) people.push({ name: S.me.username, avatar: S.me.avatar, paddle: S.me.paddle });
+    if (!people.some((b) => b.name === S.me.username)) people.push({ name: S.me.username, avatar: S.me.avatar, sprite: S.me.sprite, paddle: S.me.paddle });
     const fresh = up && Date.now() - up.at < 1600;
     const bidders = `<div class="bidders">${people.map((b) => bidderHtml(b, { top: b.name === a.top_name, up: fresh && up.name === b.name, me: b.name === S.me.username, bubble: fresh && up.name === b.name ? up.amount : 0 })).join('')}</div>`;
     const lot = a.status === 'open' ? st.lot : st.lot.map((i) => ({ ...i, visible: true }));
-    app.innerHTML = `<div class="row"><a href="#/stage/${a.location}" class="btn sm">→ ${stg ? stg.icon + ' ' + stg.ar : 'رجوع'}</a><span class="pillt">👁️ <span id="viewers">${fmt(st.viewers)}</span></span></div>
+    app.innerHTML = `<div class="row"><a href="#/stage/${a.location}" class="btn sm">→ ${stg ? stg.ar : 'رجوع'}</a><span class="pillt">${fmt(st.viewers)} مشاهد</span></div>
     <div class="room-wrap" style="margin-top:12px">
       <div>${scene(a.lot_type, lot, { big: true, price: a.final_price || a.current_bid || a.start_price, bump: prev && prev.a.current_bid !== a.current_bid, extra: bidders + '<div id="call"></div>' })}</div>
       <div class="panel">
-        <div class="row"><h1 style="margin:0">${L.icon} ${L.ar}</h1>${a.featured ? '<span class="chip" style="background:var(--gold)">⭐ مميز</span>' : ''}</div>
-        <div class="hint" style="margin:8px 0">🔎 القيمة المقدّرة: <b class="price">🪙 ${fmt(a.est_min)} – ${fmt(a.est_max)}</b></div>
-        <div class="row"><span>📦 ${fmt(st.lot.length)} قطع — ${fmt(st.lot.filter((i) => !i.visible).length)} مخفية</span><span class="mut">👥 ${fmt(a.bidders)} زايدوا</span></div>
+        <div class="row"><h1 style="margin:0">${art(L.sprite, 34, { fallback: L.icon, cls: 'inl' })} ${L.ar}</h1>${a.featured ? `<span class="chip" style="background:var(--gold)">${ui('star')} مميز</span>` : ''}</div>
+        <div class="hint" style="margin:8px 0">القيمة المقدّرة: <b class="price">${coin(16)} ${fmt(a.est_min)} – ${fmt(a.est_max)}</b></div>
+        <div class="row"><span>${fmt(st.lot.length)} قطع — ${fmt(st.lot.filter((i) => !i.visible).length)} مخفية</span><span class="mut">${fmt(a.bidders)} زايدوا</span></div>
         <div style="text-align:center;margin:12px 0 4px">
-          ${a.status === 'ended' ? `<div class="bigcd disp">🏁 انتهى</div><p class="disp" style="font-size:22px">${a.winner_name ? `🏆 ${esc(a.winner_name)} — 🪙 ${fmt(a.final_price)}` : 'لم يُبَع'}</p>${a.total_value ? `<p>القيمة الحقيقية: <b class="price">🪙 ${fmt(a.total_value)}</b></p>` : ''}`
+          ${a.status === 'ended' ? `<div class="bigcd disp">انتهى</div><p class="disp" style="font-size:22px">${a.winner_name ? `${ui('trophy')} ${esc(a.winner_name)} — ${coin(18)} ${fmt(a.final_price)}` : 'لم يُبَع'}</p>${a.total_value ? `<p>القيمة الحقيقية: <b class="price">${coin(16)} ${fmt(a.total_value)}</b></p>` : ''}`
           : a.status === 'cancelled' ? '<div class="bigcd disp">أُلغي</div>'
           : `<div class="bigcd disp"><span class="cd" data-start="${a.starts_at}" data-end="${a.ends_at}"></span></div>
-             <div style="margin-top:6px;font-weight:800">${a.top_name ? (mine ? '🥇 <span class="pos">أنت صاحب أعلى مزايدة!</span>' : `أعلى مزايدة: ${esc(a.top_avatar || '')} <b>${esc(a.top_name)}</b>`) : 'لا مزايدات بعد — كن الأول!'}</div>`}
+             <div style="margin-top:6px;font-weight:800">${a.top_name ? (mine ? '<span class="pos">أنت صاحب أعلى مزايدة!</span>' : `أعلى مزايدة: ${art(a.top_sprite, 26, { fallback: a.top_avatar, cls: 'inl' })} <b>${esc(a.top_name)}</b>`) : 'لا مزايدات بعد — كن الأول!'}</div>`}
         </div>
         ${a.status === 'open' ? `
-          <div class="row"><span class="mut">رصيدك المتاح</span><b>🪙 ${fmt(S.me.available)}</b></div>
+          <div class="row"><span class="mut">رصيدك المتاح</span><b>${coin(16)} ${fmt(S.me.available)}</b></div>
           <div class="bidbtns">${[min, min + a.increment * 2, min + a.increment * 5].map((v, k) => `<button class="btn ${k ? 'blue' : ''}" data-bid="${v}" ${dis || v > avail ? 'disabled' : ''}>${k ? '+' + fmt(v - (a.current_bid || 0)) : fmt(v)}</button>`).join('')}</div>
-          <button class="btn pri full xl" data-bid="${min}" ${dis || min > avail ? 'disabled' : ''}>${pending ? '<span class="spin"></span> جارٍ…' : locked ? '🔒 المدينة مقفلة' : mine ? 'أنت في الصدارة 🥇' : live ? `🙋 زايد ${fmt(min)}` : 'لم يبدأ المزاد بعد'}</button>
+          <button class="btn pri full xl" data-bid="${min}" ${dis || min > avail ? 'disabled' : ''}>${pending ? '<span class="spin"></span> جارٍ…' : locked ? ui('lock') + ' المدينة مقفلة' : mine ? 'أنت في الصدارة' : live ? `زايد ${fmt(min)}` : 'لم يبدأ المزاد بعد'}</button>
           ${min > avail && !mine && live && !locked ? '<p class="err">رصيدك غير كافٍ. بِع بعض القطع من مخزنك أو استلم مكافأتك اليومية.</p>' : ''}` : `<a class="btn pri full" href="#/stage/${a.location}">مزادات أخرى</a>`}
-        <h2 style="font-size:20px;margin:16px 0 8px">📜 المزايدات</h2>
-        <div class="feed">${st.bids.length ? st.bids.map((b) => `<div><span class="avatar" style="width:30px;height:30px;font-size:17px;border-width:2px">${esc(b.avatar)}</span>${b.name === S.me.username ? '<span class="pos">أنت</span>' : esc(b.name)}<b>🪙 ${fmt(b.amount)}</b></div>`).join('') : '<p class="mut small">لا توجد مزايدات بعد</p>'}</div>
+        <h2 style="font-size:20px;margin:16px 0 8px">المزايدات</h2>
+        <div class="feed">${st.bids.length ? st.bids.map((b) => `<div><span class="avatar sm">${art(b.sprite || 'char_ghutra', 30, { fallback: b.avatar, alt: '' })}</span>${b.name === S.me.username ? '<span class="pos">أنت</span>' : esc(b.name)}<b>${coin(15)} ${fmt(b.amount)}</b></div>`).join('') : '<p class="mut small">لا توجد مزايدات بعد</p>'}</div>
       </div>
     </div>`;
     lastCall = ''; S.roomTick();
@@ -363,16 +424,16 @@ V.storage = async () => {
     S.storageTab = tab;
     const total = unsold.reduce((s, i) => s + i.value, 0);
     const cats = Object.keys(S.meta.categories);
-    app.innerHTML = `<h1 class="title">📦 مخزني</h1>
-    <div class="stats"><div class="stat">قطع في المخزن<b>${fmt(unsold.length)}</b></div><div class="stat">قيمتها<b class="price">🪙 ${fmt(total)}</b></div><div class="stat">اكتشفت<b>${fmt(found.size)} / ${fmt(items.length)}</b></div></div>
-    <div class="tabs" style="margin-top:14px"><button data-t="sell" class="${tab === 'sell' ? 'on' : ''}">💰 للبيع</button>${cats.map((c) => `<button data-t="${c}" class="${tab === c ? 'on' : ''}">${S.meta.categories[c].icon} ${catAr(c)} ${fmt(items.filter((i) => i.category === c && found.has(i.id)).length)}/${fmt(items.filter((i) => i.category === c).length)}</button>`).join('')}<button data-t="sold" class="${tab === 'sold' ? 'on' : ''}">🧾 المبيعات</button></div>
-    ${tab === 'sell' ? (unsold.length ? `<button class="btn ok full xl" id="sellall" style="margin-bottom:14px">بيع الكل 🪙 ${fmt(total)}</button><div class="grid sm">${unsold.map((i) => itemCard(i, { sell: true })).join('')}</div>`
+    app.innerHTML = `<h1 class="title">مخزني</h1>
+    <div class="stats"><div class="stat">قطع في المخزن<b>${fmt(unsold.length)}</b></div><div class="stat">قيمتها<b class="price">${coin(16)} ${fmt(total)}</b></div><div class="stat">اكتشفت<b>${fmt(found.size)} / ${fmt(items.length)}</b></div></div>
+    <div class="tabs" style="margin-top:14px"><button data-t="sell" class="${tab === 'sell' ? 'on' : ''}">للبيع</button>${cats.map((c) => `<button data-t="${c}" class="${tab === c ? 'on' : ''}">${art(S.meta.categories[c].sprite, 22, { fallback: S.meta.categories[c].icon, cls: 'inl' })} ${catAr(c)} ${fmt(items.filter((i) => i.category === c && found.has(i.id)).length)}/${fmt(items.filter((i) => i.category === c).length)}</button>`).join('')}<button data-t="sold" class="${tab === 'sold' ? 'on' : ''}">المبيعات</button></div>
+    ${tab === 'sell' ? (unsold.length ? `<button class="btn ok full xl" id="sellall" style="margin-bottom:14px">بيع الكل ${coin(18)} ${fmt(total)}</button><div class="grid sm">${unsold.map((i) => itemCard(i, { sell: true })).join('')}</div>`
         : '<div class="empty">مخزنك فارغ. <a href="#/map" class="price">فُز بمزاد</a> لتملأه بالكنوز!</div>')
       : tab === 'sold' ? (sold.length ? `<div class="grid sm">${sold.map((i) => itemCard(i)).join('')}</div>` : '<div class="empty">لم تبع شيئاً بعد</div>')
       : `<div class="grid sm">${items.filter((i) => i.category === tab).map((i) => itemCard(i, { locked: !found.has(i.id) })).join('')}</div>`}`;
     app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     const sellIds = async (ids) => {
-      const r = await call('/api/inventory/sell', { body: { ids } }); S.me = r.user; paintHeader(); SFX.coin(); toast(`💰 +${fmt(r.amount)} 🪙`, 'gold'); render();
+      const r = await call('/api/inventory/sell', { body: { ids } }); S.me = r.user; paintHeader(); SFX.coin(); toast(`+${fmt(r.amount)}`, 'gold'); render();
     };
     const sa = $('#sellall'); if (sa) sa.onclick = () => sellIds(unsold.map((i) => i.id)).catch((e) => toast(e.message, 'bad'));
     app.querySelectorAll('[data-sell]').forEach((b) => (b.onclick = () => { b.disabled = true; sellIds([b.dataset.sell]).catch((e) => toast(e.message, 'bad')); }));
@@ -382,15 +443,15 @@ V.storage = async () => {
 
 V.shop = async () => {
   const p = await call('/api/shop/packages');
-  app.innerHTML = `<h1 class="title">🛒 المتجر</h1>
-    <div class="panel"><b class="disp" style="font-size:22px">🎁 عملات مجانية</b>
+  app.innerHTML = `<h1 class="title">المتجر</h1>
+    <div class="panel"><b class="disp" style="font-size:22px">عملات مجانية</b>
       <div class="list" style="margin-top:10px">
-        <div class="li">🎁<div class="grow"><b>المكافأة اليومية</b><div class="small mut">حتى ١٬١٠٠ عملة يومياً مع سلسلة الدخول</div></div>${S.me.daily_available ? '<button class="btn sm ok" id="dly">استلم</button>' : '<span class="small mut">تم ✅</span>'}</div>
-        <div class="li">💰<div class="grow"><b>بِع غنائمك</b><div class="small mut">كل قطعة في مخزنك تساوي عملات</div></div><a class="btn sm" href="#/storage">المخزن</a></div>
+        <div class="li">${art('chest', 42, { alt: '' })}<div class="grow"><b>المكافأة اليومية</b><div class="small mut">حتى ١٬١٠٠ عملة يومياً مع سلسلة الدخول</div></div>${S.me.daily_available ? '<button class="btn sm ok" id="dly">استلم</button>' : '<span class="small mut">تم</span>'}</div>
+        <div class="li">${art('goldbar', 42, { alt: '' })}<div class="grow"><b>بِع غنائمك</b><div class="small mut">كل قطعة في مخزنك تساوي عملات</div></div><a class="btn sm" href="#/storage">المخزن</a></div>
       </div></div>
-    <h2 class="title">🪙 حزم العملات</h2>
-    <div class="grid sm">${p.map((x, i) => `<div class="card icard"><div class="e">${['🪙', '💰', '💎', '👑', '🏆'][i] || '🪙'}</div><div class="n">${esc(x.name)}</div><div class="price disp" style="font-size:22px">🪙 ${fmt(x.coins)}</div><button class="btn sm full" disabled style="margin-top:6px">قريباً</button></div>`).join('')}</div>
-    <p class="empty" style="margin-top:14px">🚀 شراء العملات سيتوفر قريباً في تطبيق أندرويد عبر Google Play. العملات افتراضية ولا يمكن سحبها أو استبدالها بأموال.</p>`;
+    <h2 class="title">حزم العملات</h2>
+    <div class="grid sm">${p.map((x, i) => `<div class="card icard"><div class="e">${art(['coin', 'goldbar', 'ruby', 'crown', 'chest'][i] || 'coin', 86, { alt: '' })}</div><div class="n">${esc(x.name)}</div><div class="price disp" style="font-size:22px">${coin(18)} ${fmt(x.coins)}</div><button class="btn sm full" disabled style="margin-top:6px">قريباً</button></div>`).join('')}</div>
+    <p class="empty" style="margin-top:14px">شراء العملات سيتوفر قريباً في تطبيق أندرويد عبر Google Play. العملات افتراضية ولا يمكن سحبها أو استبدالها بأموال.</p>`;
   const b = $('#dly'); if (b) b.onclick = dailyModal;
 };
 
@@ -398,14 +459,14 @@ V.leaderboard = async () => {
   let by = 'wins';
   const draw = async () => {
     const rows = await call('/api/leaderboard?by=' + by);
-    app.innerHTML = `<h1 class="title">🏆 المتصدرون</h1><div class="tabs"><button data-b="wins" class="${by === 'wins' ? 'on' : ''}">الأكثر فوزاً</button><button data-b="level" class="${by === 'level' ? 'on' : ''}">أعلى مستوى</button><button data-b="value" class="${by === 'value' ? 'on' : ''}">أغنى مخزن</button></div>
-    <div class="list">${rows.length ? rows.map((r, i) => `<a class="li" href="#/u/${encodeURIComponent(r.username)}"><span class="rank">${i < 3 ? ['🥇', '🥈', '🥉'][i] : fmt(i + 1)}</span><span class="avatar">${esc(r.avatar)}</span><div class="grow"><b>${esc(r.username)}</b><div class="mut small">المستوى ${fmt(r.level)}</div></div><b class="price disp" style="font-size:20px">${by === 'wins' ? fmt(r.score) + ' فوز' : by === 'level' ? fmt(r.score) + ' XP' : '🪙 ' + fmt(r.score)}</b></a>`).join('') : '<div class="empty">لا يوجد متصدرون بعد — كن الأول!</div>'}</div>`;
+    app.innerHTML = `<h1 class="title">المتصدرون</h1><div class="tabs"><button data-b="wins" class="${by === 'wins' ? 'on' : ''}">الأكثر فوزاً</button><button data-b="level" class="${by === 'level' ? 'on' : ''}">أعلى مستوى</button><button data-b="value" class="${by === 'value' ? 'on' : ''}">أغنى مخزن</button></div>
+    <div class="list">${rows.length ? rows.map((r, i) => `<a class="li" href="#/u/${encodeURIComponent(r.username)}"><span class="rank ${i < 3 ? 'medal m' + i : ''}">${fmt(i + 1)}</span><span class="avatar">${art(r.sprite || 'char_player', 44, { fallback: r.avatar, alt: '' })}</span><div class="grow"><b>${esc(r.username)}</b><div class="mut small">المستوى ${fmt(r.level)}</div></div><b class="price disp" style="font-size:20px">${by === 'wins' ? fmt(r.score) + ' فوز' : by === 'level' ? fmt(r.score) + ' XP' : coin(16) + ' ' + fmt(r.score)}</b></a>`).join('') : '<div class="empty">لا يوجد متصدرون بعد — كن الأول!</div>'}</div>`;
     app.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => { by = b.dataset.b; draw(); }));
   };
   await draw();
 };
 
-const AVATARS = ['🧔🏻', '👨🏽', '👩🏻', '🧕🏽', '👳🏻‍♂️', '👱🏽‍♀️', '👨🏻‍🦰', '👩🏾‍🦱', '🧑🏼‍🎤', '🕵🏻‍♀️', '👷🏽', '🤵🏻', '🦅', '🦁', '🐆', '👑'];
+const AVATARS = [['char_player', 'المزايد'], ['char_ghutra', 'أبو فهد'], ['char_hijab', 'نورة'], ['char_cap', 'سعود'], ['char_suit', 'المحترف']];
 const TX = { signup_bonus: 'هدية التسجيل', daily_reward: 'مكافأة يومية', bid_reserve: 'حجز لمزايدة', bid_release: 'إعادة عملات محجوزة', auction_win: 'دفع قيمة مزاد', admin_grant: 'منحة من الإدارة', purchase: 'شراء عملات', item_sale: 'بيع قطعة' };
 
 V.profile = async () => {
@@ -414,19 +475,19 @@ V.profile = async () => {
   let tab = 'hist';
   const pct = Math.min(100, ((u.xp - u.level_xp) / (u.next_level_xp - u.level_xp)) * 100);
   const draw = () => {
-    app.innerHTML = `<div class="panel" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><button class="avatar" id="av" style="width:80px;height:80px;font-size:44px;cursor:pointer">${esc(u.avatar)}</button>
-      <div style="flex:1;min-width:200px"><h1 style="margin:0">${esc(u.username)} <span class="chip">🙋 لوحتك ${toAr(String(u.paddle || 0).padStart(3, '0'))}</span></h1><div class="mut small">المستوى ${fmt(u.level)} · ${fmt(u.xp)} XP · عضو منذ ${new Date(u.created_at).toLocaleDateString('ar-EG')}</div>
+    app.innerHTML = `<div class="panel" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><button class="avatar big" id="av" style="cursor:pointer">${art(u.sprite || 'char_player', 80, { fallback: u.avatar, alt: 'شخصيتك' })}</button>
+      <div style="flex:1;min-width:200px"><h1 style="margin:0">${esc(u.username)} <span class="chip">لوحتك ${toAr(String(u.paddle || 0).padStart(3, '0'))}</span></h1><div class="mut small">المستوى ${fmt(u.level)} · ${fmt(u.xp)} XP · عضو منذ ${new Date(u.created_at).toLocaleDateString('ar-EG')}</div>
       <div class="xpbar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="mut small" style="margin-top:4px">${fmt(u.next_level_xp - u.xp)} XP للمستوى التالي</div></div>
-      <div style="display:flex;flex-direction:column;gap:8px">${u.role === 'admin' ? '<a class="btn sm blue" href="#/admin">⚙️ الإدارة</a>' : ''}<button class="btn sm bad" id="lo">خروج</button></div></div>
-    <div class="stats" style="margin-top:14px"><div class="stat">إجمالي الرصيد<b class="price">🪙 ${fmt(u.balance)}</b></div><div class="stat">المحجوز<b>🔒 ${fmt(u.reserved)}</b></div>
-    <div class="stat">مرات الفوز<b>🏆 ${fmt(u.wins)}</b></div><div class="stat">مزادات شاركت بها<b>🔨 ${fmt(u.joined)}</b></div><div class="stat">قيمة المخزن<b>📦 ${fmt(u.collection_value)}</b></div></div>
+      <div style="display:flex;flex-direction:column;gap:8px">${u.role === 'admin' ? '<a class="btn sm blue" href="#/admin">الإدارة</a>' : ''}<button class="btn sm bad" id="lo">خروج</button></div></div>
+    <div class="stats" style="margin-top:14px"><div class="stat">إجمالي الرصيد<b class="price">${coin(16)} ${fmt(u.balance)}</b></div><div class="stat">المحجوز<b>${fmt(u.reserved)}</b></div>
+    <div class="stat">مرات الفوز<b>${fmt(u.wins)}</b></div><div class="stat">مزادات شاركت بها<b>${fmt(u.joined)}</b></div><div class="stat">قيمة المخزن<b>${fmt(u.collection_value)}</b></div></div>
     <div class="tabs" style="margin-top:16px"><button data-t="hist" class="${tab === 'hist' ? 'on' : ''}">سجل المزادات</button><button data-t="tx" class="${tab === 'tx' ? 'on' : ''}">المعاملات</button><button data-t="fr" class="${tab === 'fr' ? 'on' : ''}">الأصدقاء</button></div>
-    <div class="list">${tab === 'hist' ? (hist.length ? hist.map((h) => { const L = lotOf(h.lot_type), sg = stageOf(h.location); return `<a class="li" href="#/room/${h.id}"><span style="font-size:30px">${h.icon || L.icon}</span><div class="grow"><b>${esc(h.item_name || L.ar)}</b> ${sg ? `<span class="chip">${sg.icon} ${sg.ar}</span>` : ''}<div class="mut small">${fmt(h.my_bids)} مزايدة · أعلى مزايدة لك 🪙 ${fmt(h.my_bid)}${h.won && h.total_value ? ` · القيمة 🪙 ${fmt(h.total_value)}` : ''}</div></div>${h.status === 'open' ? '<span class="price">جارٍ</span>' : h.won ? `<b class="${!h.total_value || h.total_value >= h.final_price ? 'pos' : 'neg'}">🏆 ${h.total_value ? (h.total_value >= h.final_price ? '+' : '−') + fmt(Math.abs(h.total_value - h.final_price)) : 'فزت'}</b>` : '<span class="mut">خسرت</span>'}</a>`; }).join('') : '<div class="empty">لم تشارك في أي مزاد بعد</div>')
+    <div class="list">${tab === 'hist' ? (hist.length ? hist.map((h) => { const L = lotOf(h.lot_type), sg = stageOf(h.location); return `<a class="li" href="#/room/${h.id}">${art(h.sprite || L.sprite, 38, { fallback: h.icon || L.icon, alt: '' })}<div class="grow"><b>${esc(h.item_name || L.ar)}</b> ${sg ? `<span class="chip">${art(sg.sprite, 18, { fallback: sg.icon, cls: 'inl' })} ${sg.ar}</span>` : ''}<div class="mut small">${fmt(h.my_bids)} مزايدة · أعلى مزايدة لك ${coin(13)} ${fmt(h.my_bid)}${h.won && h.total_value ? ` · القيمة ${coin(13)} ${fmt(h.total_value)}` : ''}</div></div>${h.status === 'open' ? '<span class="price">جارٍ</span>' : h.won ? `<b class="${!h.total_value || h.total_value >= h.final_price ? 'pos' : 'neg'}">${h.total_value ? (h.total_value >= h.final_price ? '+' : '−') + fmt(Math.abs(h.total_value - h.final_price)) : 'فزت'}</b>` : '<span class="mut">خسرت</span>'}</a>`; }).join('') : '<div class="empty">لم تشارك في أي مزاد بعد</div>')
       : tab === 'tx' ? tx.map((t) => `<div class="li"><div class="grow"><b>${TX[t.type] || t.type}</b><div class="mut small">${dateAr(t.created_at)}</div></div><b class="${t.amount >= 0 ? 'pos' : 'neg'}">${t.amount >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</b><span class="mut small">الرصيد ${fmt(t.new_balance)}</span></div>`).join('')
-      : `<form id="ff" class="li"><input class="inp" name="u" placeholder="اسم مستخدم صديقك"><button class="btn sm pri">إضافة</button></form>${friends.map((f) => `<div class="li"><span class="avatar">${esc(f.avatar)}</span><a class="grow" href="#/u/${encodeURIComponent(f.username)}"><b>${esc(f.username)}</b><div class="mut small">المستوى ${fmt(f.level)}</div></a><button class="btn sm bad" data-rm="${esc(f.username)}">إزالة</button></div>`).join('') || '<div class="empty">لا يوجد أصدقاء بعد</div>'}`}</div>`;
+      : `<form id="ff" class="li"><input class="inp" name="u" placeholder="اسم مستخدم صديقك"><button class="btn sm pri">إضافة</button></form>${friends.map((f) => `<div class="li"><span class="avatar">${art(f.sprite || 'char_player', 44, { fallback: f.avatar, alt: '' })}</span><a class="grow" href="#/u/${encodeURIComponent(f.username)}"><b>${esc(f.username)}</b><div class="mut small">المستوى ${fmt(f.level)}</div></a><button class="btn sm bad" data-rm="${esc(f.username)}">إزالة</button></div>`).join('') || '<div class="empty">لا يوجد أصدقاء بعد</div>'}`}</div>`;
     app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     $('#lo').onclick = () => logout();
-    $('#av').onclick = () => { modal(`<div class="emo-pick">${AVATARS.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>`, 'اختر شخصيتك'); document.querySelectorAll('[data-e]').forEach((b) => (b.onclick = async () => { S.me = await call('/api/me', { method: 'PATCH', body: { avatar: b.dataset.e } }); paintHeader(); closeModal(); render(); })); };
+    $('#av').onclick = () => { modal(`<div class="emo-pick">${AVATARS.map(([k, nm]) => `<button data-e="${k}" title="${nm}">${art(k, 72, { alt: nm })}<span>${nm}</span></button>`).join('')}</div>`, 'اختر شخصيتك'); document.querySelectorAll('[data-e]').forEach((b) => (b.onclick = async () => { S.me = await call('/api/me', { method: 'PATCH', body: { sprite: b.dataset.e } }); paintHeader(); closeModal(); render(); })); };
     const ff = $('#ff'); if (ff) ff.onsubmit = async (e) => { e.preventDefault(); try { await call('/api/friends', { body: { username: e.target.u.value.trim() } }); toast('تمت إضافة الصديق', 'good'); friends.splice(0, friends.length, ...(await call('/api/friends'))); draw(); } catch (er) { toast(er.message, 'bad'); } };
     app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { await call('/api/friends/' + encodeURIComponent(b.dataset.rm), { method: 'DELETE' }); friends.splice(0, friends.length, ...(await call('/api/friends'))); draw(); }));
   };
@@ -435,11 +496,11 @@ V.profile = async () => {
 
 V.u = async (name) => {
   const p = await call('/api/users/' + encodeURIComponent(decodeURIComponent(name)));
-  app.innerHTML = `<div class="panel" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="avatar" style="width:76px;height:76px;font-size:42px">${esc(p.avatar)}</span><div style="flex:1"><h1 style="margin:0">${esc(p.username)}</h1><div class="mut small">المستوى ${fmt(p.level)} · ${fmt(p.wins)} فوز · قيمة المخزن 🪙 ${fmt(p.collection_value)}</div></div>
-    ${p.username !== S.me.username ? '<button class="btn sm pri" id="af">➕ صديق</button>' : ''}<button class="btn sm" id="sh">🔗 مشاركة</button></div>
-    <h2 class="title">📦 المخزن</h2>${p.items.length ? `<div class="grid sm">${p.items.map((i) => itemCard(i)).join('')}</div>` : '<div class="empty">المخزن فارغ</div>'}`;
+  app.innerHTML = `<div class="panel" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="avatar big">${art(p.sprite || 'char_player', 76, { fallback: p.avatar, alt: '' })}</span><div style="flex:1"><h1 style="margin:0">${esc(p.username)}</h1><div class="mut small">المستوى ${fmt(p.level)} · ${fmt(p.wins)} فوز · قيمة المخزن ${coin(14)} ${fmt(p.collection_value)}</div></div>
+    ${p.username !== S.me.username ? '<button class="btn sm pri" id="af">إضافة صديق</button>' : ''}<button class="btn sm" id="sh">مشاركة</button></div>
+    <h2 class="title">المخزن</h2>${p.items.length ? `<div class="grid sm">${p.items.map((i) => itemCard(i)).join('')}</div>` : '<div class="empty">المخزن فارغ</div>'}`;
   const af = $('#af'); if (af) af.onclick = async () => { try { await call('/api/friends', { body: { username: p.username } }); toast('تمت إضافة الصديق', 'good'); } catch (e) { toast(e.message, 'bad'); } };
-  $('#sh').onclick = async () => { const url = location.href, text = `شاهد مخزن ${p.username} في لعبة مزادات 🔨`; if (navigator.share) navigator.share({ title: 'مزادات', text, url }).catch(() => {}); else { await navigator.clipboard.writeText(url); toast('تم نسخ الرابط', 'good'); } };
+  $('#sh').onclick = async () => { const url = location.href, text = `شاهد مخزن ${p.username} في لعبة مزادات`; if (navigator.share) navigator.share({ title: 'مزادات', text, url }).catch(() => {}); else { await navigator.clipboard.writeText(url); toast('تم نسخ الرابط', 'good'); } };
 };
 
 V.admin = async () => {
@@ -454,11 +515,11 @@ V.admin = async () => {
     } else if (tab === 'auctions') {
       const list = await call('/api/admin/auctions');
       body = `<form id="ca" class="panel"><h2 style="margin-top:0">إنشاء مزاد</h2><div class="stats">
-        <div><label>المدينة</label><select class="inp" name="stage">${S.meta.stages.map((s) => `<option value="${s.key}">${s.icon} ${s.ar}</option>`).join('')}</select></div>
-        <div><label>نوع المزاد</label><select class="inp" name="lot_type">${Object.entries(S.meta.lots).map(([k, l]) => `<option value="${k}">${l.icon} ${l.ar}</option>`).join('')}</select></div>
+        <div><label>المدينة</label><select class="inp" name="stage">${S.meta.stages.map((s) => `<option value="${s.key}">${s.ar}</option>`).join('')}</select></div>
+        <div><label>نوع المزاد</label><select class="inp" name="lot_type">${Object.entries(S.meta.lots).map(([k, l]) => `<option value="${k}">${l.ar}</option>`).join('')}</select></div>
         <div><label>المدة (دقائق)</label><input class="inp" name="duration_min" type="number" value="5" min="1"></div><div><label>يبدأ بعد (دقائق)</label><input class="inp" name="start_in_min" type="number" value="0" min="0"></div></div>
         <label><input type="checkbox" name="featured"> مزاد مميز</label><button class="btn pri" style="margin-top:10px">إنشاء</button></form>
-        <div class="panel" style="margin-top:14px;overflow:auto"><table><tr><th>المزاد</th><th>المدينة</th><th>الحالة</th><th>السعر</th><th>الفائز</th><th>البداية</th><th></th></tr>${list.map((a) => `<tr><td>${lotOf(a.lot_type).icon} ${lotOf(a.lot_type).ar}</td><td>${stageOf(a.location)?.ar || '—'}</td><td>${a.status}</td><td>${fmt(a.final_price || a.current_bid || a.start_price)}</td><td>${esc(a.winner_name || a.top_name || '—')}</td><td>${dateAr(a.starts_at)}</td><td>${a.status === 'open' ? `<button class="btn sm bad" data-cancel="${a.id}">إلغاء</button>` : ''}</td></tr>`).join('')}</table></div>`;
+        <div class="panel" style="margin-top:14px;overflow:auto"><table><tr><th>المزاد</th><th>المدينة</th><th>الحالة</th><th>السعر</th><th>الفائز</th><th>البداية</th><th></th></tr>${list.map((a) => `<tr><td>${art(lotOf(a.lot_type).sprite, 22, { cls: 'inl' })} ${lotOf(a.lot_type).ar}</td><td>${stageOf(a.location)?.ar || '—'}</td><td>${a.status}</td><td>${fmt(a.final_price || a.current_bid || a.start_price)}</td><td>${esc(a.winner_name || a.top_name || '—')}</td><td>${dateAr(a.starts_at)}</td><td>${a.status === 'open' ? `<button class="btn sm bad" data-cancel="${a.id}">إلغاء</button>` : ''}</td></tr>`).join('')}</table></div>`;
     } else if (tab === 'users') {
       const q = S.adminQ || '';
       const users = await call('/api/admin/users?q=' + encodeURIComponent(q));
@@ -466,12 +527,12 @@ V.admin = async () => {
         <div class="panel" style="margin-top:10px;overflow:auto"><table><tr><th>اللاعب</th><th>البريد</th><th>الرصيد</th><th>المحجوز</th><th>الحالة</th><th></th></tr>${users.map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.email)}</td><td>${fmt(u.balance)}</td><td>${fmt(u.reserved)}</td><td>${u.status}</td><td><button class="btn sm" data-grant="${esc(u.username)}">منح عملات</button> ${u.role !== 'admin' ? `<button class="btn sm bad" data-ban="${esc(u.username)}" data-st="${u.status}">${u.status === 'active' ? 'حظر' : 'رفع الحظر'}</button>` : ''}</td></tr>`).join('')}</table></div>`;
     } else if (tab === 'items') {
       const items = await call('/api/admin/items');
-      body = `<form id="ni" class="panel"><h2 style="margin-top:0">إضافة عنصر</h2><div class="stats"><div><label>الاسم</label><input class="inp" name="name" required></div><div><label>الرمز</label><input class="inp" name="icon" value="🎁"></div>
+      body = `<form id="ni" class="panel"><h2 style="margin-top:0">إضافة عنصر</h2><div class="stats"><div><label>الاسم</label><input class="inp" name="name" required></div><div><label>الرمز</label><input class="inp" name="icon" value="🎁"></div><div><label>الرسم (sprite)</label><input class="inp" name="sprite" placeholder="coin"></div>
         <div><label>الفئة</label><select class="inp" name="category">${Object.keys(S.meta.categories).map((c) => `<option value="${c}">${catAr(c)}</option>`).join('')}</select></div><div><label>الندرة</label><select class="inp" name="rarity">${Object.keys(S.meta.rarities).map((r) => `<option value="${r}">${rarAr(r)}</option>`).join('')}</select></div><div><label>القيمة</label><input class="inp" name="value" type="number" required min="1"></div></div>
         <label>الوصف</label><input class="inp" name="description"><button class="btn pri" style="margin-top:10px">إضافة</button></form>
-        <div class="panel" style="margin-top:14px;overflow:auto"><table><tr><th>#</th><th>العنصر</th><th>الفئة</th><th>الندرة</th><th>القيمة</th><th></th></tr>${items.map((i) => `<tr><td>${i.id}</td><td>${i.icon} ${esc(i.name)}</td><td>${catAr(i.category)}</td><td>${rarAr(i.rarity)}</td><td>${fmt(i.value)}</td><td><button class="btn sm" data-tog="${i.id}" data-a="${i.active}">${i.active ? 'إيقاف' : 'تفعيل'}</button></td></tr>`).join('')}</table></div>`;
+        <div class="panel" style="margin-top:14px;overflow:auto"><table><tr><th>#</th><th>العنصر</th><th>الفئة</th><th>الندرة</th><th>القيمة</th><th></th></tr>${items.map((i) => `<tr><td>${i.id}</td><td>${art(i.sprite, 24, { fallback: i.icon, cls: 'inl' })} ${esc(i.name)}</td><td>${catAr(i.category)}</td><td>${rarAr(i.rarity)}</td><td>${fmt(i.value)}</td><td><button class="btn sm" data-tog="${i.id}" data-a="${i.active}">${i.active ? 'إيقاف' : 'تفعيل'}</button></td></tr>`).join('')}</table></div>`;
     }
-    app.innerHTML = `<h1 class="title">⚙️ لوحة الإدارة</h1><div class="tabs">${[['stats', 'الإحصائيات'], ['auctions', 'المزادات'], ['users', 'اللاعبون'], ['items', 'العناصر']].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+    app.innerHTML = `<h1 class="title">لوحة الإدارة</h1><div class="tabs">${[['stats', 'الإحصائيات'], ['auctions', 'المزادات'], ['users', 'اللاعبون'], ['items', 'العناصر']].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
     app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     const act = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); toast('تم بنجاح', 'good'); draw(); } catch (er) { toast(er.message, 'bad'); } };
     const ca = $('#ca'); if (ca) ca.onsubmit = act(async (e) => { const f = Object.fromEntries(new FormData(e.target)); f.featured = !!f.featured; await call('/api/admin/auctions', { body: f }); });
@@ -502,7 +563,7 @@ async function render() {
     if (authed && !S.me) { await loadMe(); if (S.me.daily_available) setTimeout(dailyModal, 700); }
     await (V[view] || V.map)(arg);
     window.scrollTo?.({ top: 0 });
-  } catch (e) { app.innerHTML = `<div class="empty">⚠️ ${esc(e.message)}<br><br><button class="btn" onclick="render()">إعادة المحاولة</button></div>`; }
+  } catch (e) { app.innerHTML = `<div class="empty">${esc(e.message)}<br><br><button class="btn" onclick="render()">إعادة المحاولة</button></div>`; }
 }
 window.addEventListener('hashchange', render);
 render();
