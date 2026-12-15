@@ -17,12 +17,14 @@ import objects
 import objects2
 import objects3
 import objects4
+import objects5
 
 ALL = {}
 ALL.update(objects.BUILDERS)
 ALL.update(objects2.BUILDERS2)
 ALL.update(objects3.BUILDERS3)
 ALL.update(objects4.BUILDERS4)
+ALL.update(objects5.BUILDERS5)
 
 # vehicles want a lower, longer lens; characters a frontal one
 HERO = {"sportscar", "racecar", "limousine", "suv", "convertible", "motorbike",
@@ -30,6 +32,8 @@ HERO = {"sportscar", "racecar", "limousine", "suv", "convertible", "motorbike",
 
 
 def camera_for(key):
+    if key.startswith("bld_"):
+        return "iso"
     if key.startswith("char_"):
         return "bust"
     if key in HERO:

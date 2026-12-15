@@ -62,6 +62,10 @@ CAMERAS = {
     "product": {"loc": (3.1, -3.6, 2.5), "lens": 85},   # 3/4 from above
     "bust":    {"loc": (1.5, -4.2, 1.9), "lens": 95},   # lower, more frontal
     "hero":    {"loc": (3.4, -3.9, 1.7), "lens": 90},   # low, for vehicles
+    # True isometric: the direction (1,-1,1) puts the camera at 35.264 deg
+    # elevation and 45 deg azimuth, which is what game isometric art uses.
+    # Orthographic, so parallel edges stay parallel and tiles line up.
+    "iso":     {"loc": (4.0, -4.0, 4.0), "lens": 85, "ortho": True},
 }
 
 
@@ -75,6 +79,9 @@ def setup(camera="product"):
     preset = CAMERAS.get(camera, CAMERAS["product"])
     cam_d = bpy.data.cameras.new("cam")
     cam_d.lens = preset["lens"]
+    if preset.get("ortho"):
+        cam_d.type = "ORTHO"
+        cam_d.ortho_scale = 4.0
     cam = bpy.data.objects.new("cam", cam_d)
     cam.location = preset["loc"]
     bpy.context.collection.objects.link(cam)
@@ -82,18 +89,25 @@ def setup(camera="product"):
     scene.camera = cam
 
     # ---- key / rim / fill ----
-    k = _area("key", (-2.6, -2.2, 3.4), (0, 0, 0), (4.6, 4.6), 330, (1.0, 0.95, 0.88))
+    # The item rig is tuned for a small subject close to the lens. A building
+    # fills far more of the frame, so the same energies clip its pale walls to
+    # flat white and the colour drains out; ortho renders get half of it.
+    lf = 0.5 if preset.get("ortho") else 1.0
+    k = _area("key", (-2.6, -2.2, 3.4), (0, 0, 0), (4.6, 4.6), 330 * lf, (1.0, 0.95, 0.88))
     _track(k)
-    r = _area("rim", (2.4, 2.9, 2.2), (0, 0, 0), (3.2, 3.2), 260, (0.78, 0.87, 1.0))
+    r = _area("rim", (2.4, 2.9, 2.2), (0, 0, 0), (3.2, 3.2), 260 * lf, (0.78, 0.87, 1.0))
     _track(r)
-    f = _area("fill", (3.0, -1.6, 1.1), (0, 0, 0), (5.2, 5.2), 210, (1.0, 0.98, 0.96))
+    f = _area("fill", (3.0, -1.6, 1.1), (0, 0, 0), (5.2, 5.2), 210 * lf, (1.0, 0.98, 0.96))
     _track(f)
 
     # Overhead softbox. Without it, any flat horizontal metal face mirrors
     # the empty world and renders near-black — a coin's face reads as a hole.
     # Curved metal never shows this, so it's easy to miss until something flat
     # appears in the catalogue.
-    box = _area("softbox", (0, 0, 5.0), (0, 0, 0), (9.0, 9.0), 150, (1.0, 0.98, 0.94))
+    # Buildings are big pale surfaces; the energy tuned for a small metal item
+    # clips them to white, so the iso camera gets a gentler box.
+    box_energy = 150 * lf
+    box = _area("softbox", (0, 0, 5.0), (0, 0, 0), (9.0, 9.0), box_energy, (1.0, 0.98, 0.94))
     box.rotation_euler = (0, 0, 0)
 
     # ---- film / engine ----
@@ -155,9 +169,14 @@ def frame_object(objs, margin=1.22):
 
     cam = bpy.context.scene.camera
     direction = (Vector(cam.location) - Vector((0, 0, 0))).normalized()
-    fov = cam.data.angle
-    dist = radius / math.sin(fov / 2)
-    cam.location = centre + direction * dist
+    if cam.data.type == "ORTHO":
+        # Distance does not change the size of an orthographic frame; the
+        # ortho scale does. Keep the camera well clear of the subject.
+        cam.data.ortho_scale = radius * 2.0
+        cam.location = centre + direction * (radius * 4.0 + 6.0)
+    else:
+        fov = cam.data.angle
+        cam.location = centre + direction * (radius / math.sin(fov / 2))
     _track(cam, centre)
 
 

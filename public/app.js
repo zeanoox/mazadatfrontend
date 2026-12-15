@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
 // `icon` is still sent by the API and is used as the fallback if a render
 // is ever missing, so a bad deploy degrades to the old look instead of blank.
-const BUILD = '20261215c';
+const BUILD = '20261215f';
 const ART = '/art/';
 function art(sprite, size, o = {}) {
   const alt = esc(o.alt || '');
@@ -162,29 +162,24 @@ function itemCard(i, { locked, sell } = {}) {
 let _three = null;
 // Two CDNs: this is the one dependency the game loads from outside, and a
 // single blocked host would silently kill the 3D viewer for everyone.
-const THREE_CDNS = [
-  'https://cdn.jsdelivr.net/npm/three@0.160.0/',
-  'https://unpkg.com/three@0.160.0/',
-];
+// three.js is served from our own origin. The CDN copies of GLTFLoader and
+// DRACOLoader import from the bare specifier 'three', which a browser cannot
+// resolve without an import map, so loading them from a CDN always threw.
+// The vendored copies in /vendor/three/ have that specifier rewritten.
+const THREE_BASE = '/vendor/three/';
 async function three() {
   if (_three) return _three;
-  let last;
-  for (const base of THREE_CDNS) {
-    try {
-      const [T, G, D] = await Promise.all([
-        import(base + 'build/three.module.js'),
-        import(base + 'examples/jsm/loaders/GLTFLoader.js'),
-        import(base + 'examples/jsm/loaders/DRACOLoader.js'),
-      ]);
-      const draco = new D.DRACOLoader();
-      draco.setDecoderPath(base + 'examples/jsm/libs/draco/');
-      const loader = new G.GLTFLoader();
-      loader.setDRACOLoader(draco);
-      _three = { T, loader };
-      return _three;
-    } catch (e) { last = e; }
-  }
-  throw last;
+  const [T, G, D] = await Promise.all([
+    import(THREE_BASE + 'three.module.js'),
+    import(THREE_BASE + 'GLTFLoader.js'),
+    import(THREE_BASE + 'DRACOLoader.js'),
+  ]);
+  const draco = new D.DRACOLoader();
+  draco.setDecoderPath(THREE_BASE + 'draco/');
+  const loader = new G.GLTFLoader();
+  loader.setDRACOLoader(draco);
+  _three = { T, loader };
+  return _three;
 }
 
 async function rotateView(sprite, name, fallbackIcon) {
@@ -662,11 +657,87 @@ V.room = async (id) => {
 // ---------- مدينتي: a village you build on, not a list of cards
 // Plots are laid out on staggered rows and scaled by depth, so the city reads
 // as a place rather than a grid. A plot's index in the array picks its spot.
-const SPOTS = [
-  [20, 34, 0.80], [45, 30, 0.78], [70, 34, 0.80], [89, 40, 0.84],
-  [11, 56, 0.90], [35, 52, 0.88], [59, 54, 0.89], [84, 60, 0.93],
-  [20, 78, 1.00], [45, 76, 0.99], [70, 78, 1.00], [90, 84, 1.04],
-];
+// ---- isometric city map -------------------------------------------------
+// A 10x13 tile grid: one-tile roads on every third row and column, leaving
+// twelve 2x2 blocks for plots, on a landmass raised above the water to the
+// west. Tiles paint back to front by (r+c) so the extruded sides overlap the
+// right way round, and buildings join that same ordering.
+const ISO = { tw: 58, th: 29, lift: 12, r0: -2, r1: 11, c0: -3, c1: 15 };
+const GRID = { r: 9, c: 12 };            // last road row / column
+const BLOCKS = [];
+for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) BLOCKS.push({ r: 1 + i * 3, c: 1 + j * 3 });
+
+const isoAt = (r, c) => ({ x: (c - r) * ISO.tw / 2, y: (c + r) * ISO.th / 2 });
+const hash2 = (r, c) => Math.abs(((r * 73856093) ^ (c * 19349663)) % 1000);
+
+function tileKind(r, c) {
+  // The city grid is tested first: the sea may only take tiles outside it,
+  // otherwise a block in the south-west loses ground under its building.
+  if (r >= 0 && r <= GRID.r && c >= 0 && c <= GRID.c) {
+    return (r % 3 === 0 || c % 3 === 0) ? 'road' : 'plot';
+  }
+  if (c - r <= -8) return 'water';
+  if (c - r === -7) return 'sand';
+  return 'grass';
+}
+
+const blockOf = (r, c) => Math.floor((r - 1) / 3) * 4 + Math.floor((c - 1) / 3);
+
+const TINT = {
+  water: ['#2f86c9', '#2f86c9'],
+  sand:  ['#e6d49c', '#c3a970'],
+  grass: ['#63b84a', '#3f7f2e'],
+  grass2:['#59ab41', '#3a7629'],
+  road:  ['#73797f', '#4e5358'],
+  dirt:  ['#b58f57', '#8b6a3d'],
+  lawn:  ['#6ec24e', '#478b31'],
+};
+
+function diamond(x, y, w, h) {
+  return `${x},${y - h} ${x + w},${y} ${x},${y + h} ${x - w},${y}`;
+}
+
+// one tile: top face lifted by `lift`, plus the two faces the viewer can see
+function tileSvg(r, c, kind) {
+  const { x, y } = isoAt(r, c);
+  const hw = ISO.tw / 2, hh = ISO.th / 2;
+  if (kind === 'water') {
+    const sh = hash2(r, c) % 3;
+    return `<polygon points="${diamond(x, y, hw, hh)}" fill="${sh === 0 ? '#2d80c1' : sh === 1 ? '#3290d4' : '#2a78b6'}"/>`;
+  }
+  const key = kind === 'grass' ? ((r + c) % 2 ? 'grass' : 'grass2') : kind;
+  const [top, side] = TINT[key] || TINT.grass;
+  const L = ISO.lift;
+  return `<polygon points="${x - hw},${y - L} ${x},${y + hh - L} ${x},${y + hh} ${x - hw},${y}" fill="${side}"/>
+    <polygon points="${x + hw},${y - L} ${x},${y + hh - L} ${x},${y + hh} ${x + hw},${y}" fill="${side}" opacity=".82"/>
+    <polygon points="${diamond(x, y - L, hw, hh)}" fill="${top}"/>`;
+}
+
+function treeSvg(r, c) {
+  const { x, y } = isoAt(r, c);
+  const t = y - ISO.lift;
+  const n = hash2(r, c);
+  const ox = ((n % 13) - 6) * 1.6, oy = ((n % 7) - 3) * 1.1, sc = 0.82 + (n % 5) * 0.09;
+  const bx = x + ox, by = t + oy;
+  return `<g transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) scale(${sc.toFixed(2)})">
+    <ellipse cx="0" cy="2" rx="9" ry="4" fill="#000" opacity=".16"/>
+    <rect x="-2" y="-11" width="4" height="13" rx="1.6" fill="#6b4a25"/>
+    <circle cx="0" cy="-19" r="10" fill="#2f7d33"/>
+    <circle cx="-6" cy="-14" r="7.5" fill="#37903c"/>
+    <circle cx="6" cy="-15" r="7" fill="#39953e"/>
+    <circle cx="1" cy="-23" r="6.5" fill="#44a648"/></g>`;
+}
+
+function roadMarkSvg(r, c) {
+  const { x, y } = isoAt(r, c);
+  const t = y - ISO.lift, hw = ISO.tw / 2, hh = ISO.th / 2;
+  // dashes run along whichever way the lane continues
+  const along = (r % 3 === 0);
+  const p = along
+    ? `${x - hw * 0.5},${y - ISO.lift + hh * 0.5} ${x + hw * 0.5},${t - hh * 0.5}`
+    : `${x - hw * 0.5},${t - hh * 0.5} ${x + hw * 0.5},${t + hh * 0.5}`;
+  return `<polyline points="${p}" stroke="#d8d2bd" stroke-width="2.2" stroke-dasharray="6 7" fill="none" opacity=".55"/>`;
+}
 
 V.city = async () => {
   app.innerHTML = `<div class="splash">${ui('city')}<p>جاري تحميل مدينتك…</p></div>`;
@@ -674,19 +745,66 @@ V.city = async () => {
   const VEN = S.meta.venues || {};
   const free = () => inv.filter((i) => !i.sold_at && !i.plot_id);
 
-  const spotHtml = (i) => {
-    const [x, y, sc] = SPOTS[i] || [50, 50, 1];
-    const p = c.plots[i];
-    if (!p) {
-      return `<button class="spot empty" style="--x:${x}%;--y:${y}%;--s:${sc}" data-shop="${i}">
-        <span class="pad"></span><span class="plus">+</span><span class="vname">أرض للبيع</span></button>`;
+  // ---- paint the map, back to front ----
+  const items = [];                       // { d: depth, svg }
+  for (let r = ISO.r0; r <= ISO.r1; r++) {
+    for (let cc = ISO.c0; cc <= ISO.c1; cc++) {
+      const kind = tileKind(r, cc);
+      const plot = kind === 'plot';
+      const bi = plot ? blockOf(r, cc) : -1;
+      const owned = plot && c.plots[bi];
+      const draw = plot ? (owned ? 'lawn' : 'dirt') : kind;
+      items.push({ d: r + cc, svg: tileSvg(r, cc, draw) });
+      if (kind === 'road') items.push({ d: r + cc + 0.1, svg: roadMarkSvg(r, cc) });
+      if (kind === 'grass' && hash2(r, cc) % 100 < 46) items.push({ d: r + cc + 0.2, svg: treeSvg(r, cc) });
     }
-    const v = VEN[p.venue] || { ar: p.venue, sprite: 'villa' };
-    return `<button class="spot built" style="--x:${x}%;--y:${y}%;--s:${sc}" data-plot="${p.id}">
-      <span class="pad"></span>
-      ${art(v.sprite, 92, { alt: v.ar, cls: 'bld' })}
-      <span class="cap ${p.items.length >= p.cap ? 'full' : ''}">${fmt(p.items.length)}/${fmt(p.cap)}</span>
-      <span class="vname">${v.ar}</span></button>`;
+  }
+
+  // ---- buildings and empty-plot markers, one per block ----
+  // Names and badges go in a separate layer drawn after every tile: in the
+  // back-to-front pass a label would be painted over by the block in front.
+  const labels = [];
+  BLOCKS.forEach((b, i) => {
+    const { x, y } = isoAt(b.r + 0.5, b.c + 0.5);
+    const top = y - ISO.lift;
+    const d = (b.r + 1) + (b.c + 1) + 0.5;        // in front of its own tiles
+    const p = c.plots[i];
+    const chip = (cx, cy, w, text, fill, cls) => `<g transform="translate(${cx.toFixed(0)} ${cy.toFixed(0)})">
+      <rect x="${-w / 2}" y="-13" width="${w}" height="24" rx="12" fill="${fill}" stroke="#2b1c0d" stroke-width="2.6"/>
+      <text y="5" class="${cls}">${text}</text></g>`;
+
+    if (!p) {
+      items.push({ d, svg: `<g class="iplot empty" data-shop="${i}">
+        <polygon points="${diamond(x, top, ISO.tw * 0.84, ISO.th * 0.84)}" fill="none"
+          stroke="#fff3cf" stroke-width="2.6" stroke-dasharray="7 6" opacity=".9"/>
+        <circle cx="${x}" cy="${top - 10}" r="15" fill="#f5c53d" stroke="#2b1c0d" stroke-width="2.6"/>
+        <text x="${x}" y="${top - 3}" class="iplus">+</text></g>` });
+      return;
+    }
+    const v = VEN[p.venue] || { ar: p.venue };
+    const w = ISO.tw * 2.15;
+    const full = p.items.length >= p.cap;
+    items.push({ d, svg: `<g class="iplot built" data-plot="${p.id}">
+      <ellipse cx="${x}" cy="${top + 4}" rx="${(ISO.tw * 0.8).toFixed(0)}" ry="${(ISO.th * 0.7).toFixed(0)}" fill="#000" opacity=".18"/>
+      <image href="${ART}bld_${p.venue}.webp?v=${BUILD}" x="${(x - w / 2).toFixed(1)}" y="${(top - w * 0.70).toFixed(1)}"
+        width="${w.toFixed(0)}" height="${w.toFixed(0)}"/></g>` });
+    labels.push(chip(x, top + 30, Math.max(70, v.ar.length * 11 + 22), esc(v.ar), '#fdf6e2', 'ilabel dark')
+      + chip(x + ISO.tw * 0.86, top + 6, 44, `${fmt(p.items.length)}/${fmt(p.cap)}`,
+             full ? '#e2663f' : '#49c9b4', 'icap'));
+  });
+
+  items.sort((m, n) => m.d - n.d);
+
+  // ---- viewBox that holds the whole island ----
+  const xs = [], ys = [];
+  for (const [r, cc] of [[ISO.r0, ISO.c0], [ISO.r0, ISO.c1], [ISO.r1, ISO.c0], [ISO.r1, ISO.c1]]) {
+    const q = isoAt(r, cc); xs.push(q.x); ys.push(q.y);
+  }
+  const pad = 34;
+  const VB = {
+    x: Math.min(...xs) - ISO.tw - pad, y: Math.min(...ys) - ISO.th - pad - 60,
+    w: (Math.max(...xs) - Math.min(...xs)) + ISO.tw * 2 + pad * 2,
+    h: (Math.max(...ys) - Math.min(...ys)) + ISO.th * 2 + pad * 2 + 60,
   };
 
   app.innerHTML = `<h1 class="title">مدينتي</h1>
@@ -695,11 +813,53 @@ V.city = async () => {
       <div class="stat">الزيادة من العرض<b class="pos">+${fmt(c.bonus)}</b></div>
       <div class="stat">الأماكن<b>${fmt(c.used)} / ${fmt(c.capacity)}</b></div>
     </div>
-    <div class="village" id="village">
-      <div class="vsky"></div><div class="vground"></div><div class="vroad"></div>
-      ${SPOTS.map((_, i) => spotHtml(i)).join('')}
+    <div class="isowrap">
+      <svg id="isomap" viewBox="${VB.x.toFixed(0)} ${VB.y.toFixed(0)} ${VB.w.toFixed(0)} ${VB.h.toFixed(0)}"
+           preserveAspectRatio="xMidYMid meet">
+        <defs><radialGradient id="seaGlow" cx="30%" cy="30%" r="80%">
+          <stop offset="0%" stop-color="#5fc3e8"/><stop offset="100%" stop-color="#1f6ba6"/>
+        </radialGradient></defs>
+        <rect x="${VB.x.toFixed(0)}" y="${VB.y.toFixed(0)}" width="${VB.w.toFixed(0)}" height="${VB.h.toFixed(0)}" fill="url(#seaGlow)"/>
+        ${items.map((o) => o.svg).join('')}
+        <g class="ilabels">${labels.join('')}</g>
+      </svg>
+      <div class="izoom">
+        <button id="izin" aria-label="تكبير">+</button>
+        <button id="izout" aria-label="تصغير">−</button>
+        <button id="izfit" aria-label="الكل">${ui('map')}</button>
+      </div>
     </div>
     <p class="hint" style="margin-top:12px">اضغط على مبنى لعرض قطعك فيه، أو على أرض فارغة لشراء مكان جديد. القطعة في مكان يناسب فئتها ترتفع قيمتها عند البيع.</p>`;
+
+  // ---- zoom and pan on the viewBox ----
+  const svg = $('#isomap');
+  let view = { ...VB };
+  const apply = () => svg.setAttribute('viewBox', `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`);
+  const zoom = (f, ax, ay) => {
+    const w = Math.min(VB.w, Math.max(VB.w * 0.26, view.w * f));
+    const k = w / view.w;
+    view = { x: ax - (ax - view.x) * k, y: ay - (ay - view.y) * k, w, h: view.h * k };
+    apply();
+  };
+  const centre = () => [view.x + view.w / 2, view.y + view.h / 2];
+  $('#izin').onclick = () => zoom(0.72, ...centre());
+  $('#izout').onclick = () => zoom(1 / 0.72, ...centre());
+  $('#izfit').onclick = () => { view = { ...VB }; apply(); };
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89, ...centre()); }, { passive: false });
+
+  let drag = null, moved = 0;
+  const pt = (e) => (e.touches ? e.touches[0] : e);
+  svg.addEventListener('pointerdown', (e) => { drag = { x: pt(e).clientX, y: pt(e).clientY }; moved = 0; });
+  addEventListener('pointerup', () => { drag = null; });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = pt(e).clientX - drag.x, dy = pt(e).clientY - drag.y;
+    moved += Math.abs(dx) + Math.abs(dy);
+    const k = view.w / svg.clientWidth;
+    view.x -= dx * k; view.y -= dy * k;
+    drag = { x: pt(e).clientX, y: pt(e).clientY };
+    apply();
+  });
 
   // ---- open a building: its slots ----
   const openPlot = (id) => {
@@ -779,8 +939,11 @@ V.city = async () => {
     }));
   }
 
-  app.querySelectorAll('[data-plot]').forEach((b) => (b.onclick = () => openPlot(b.dataset.plot)));
-  app.querySelectorAll('[data-shop]').forEach((b) => (b.onclick = openShop));
+  // a pan ends in a click on whatever tile was under the finger, so ignore
+  // the click when the pointer actually travelled
+  const tap = (fn) => () => { if (moved < 8) fn(); };
+  app.querySelectorAll('[data-plot]').forEach((b) => (b.onclick = tap(() => openPlot(b.dataset.plot))));
+  app.querySelectorAll('[data-shop]').forEach((b) => (b.onclick = tap(openShop)));
 };
 
 V.storage = async () => {

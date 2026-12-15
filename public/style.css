@@ -490,61 +490,42 @@ nav a .ui, nav a svg { width: 26px; height: 26px; }
 /* ============================================================
    مدينتي — a village you build on
    ============================================================ */
-.village {
-  position: relative; width: 100%; aspect-ratio: 16/10; max-height: 70vh;
-  border: 4px solid var(--ink); border-radius: 26px; overflow: hidden;
-  box-shadow: 0 7px 0 var(--ink); margin-top: 14px; isolation: isolate;
+/* ---- isometric city map ---- */
+.isowrap {
+  position: relative; margin-top: 14px; border-radius: 22px; overflow: hidden;
+  border: 4px solid var(--ink); box-shadow: 0 8px 0 var(--ink);
+  background: linear-gradient(#5fc3e8, #1f6ba6);
 }
-@media (max-width: 620px) { .village { aspect-ratio: 4/5; } }
-.vsky { position: absolute; inset: 0 0 76% 0; background: linear-gradient(#7cc5ea, #cfeaf7); }
-.vground {
-  position: absolute; inset: 22% 0 0 0;
-  background:
-    radial-gradient(70% 40% at 50% 0%, #e8c98a 0 60%, transparent 61%),
-    linear-gradient(180deg, #e3b374 0%, #d9a45f 55%, #c8903f 100%);
-  border-top: 3px solid var(--ink);
+#isomap {
+  display: block; width: 100%; height: auto; max-height: 72vh;
+  touch-action: none; cursor: grab;
 }
-/* a winding path so the plots feel connected */
-.vroad {
-  position: absolute; inset: 22% 0 0 0; pointer-events: none;
-  background:
-    radial-gradient(60% 9% at 24% 26%, #d7a45e 0 70%, transparent 71%),
-    radial-gradient(64% 9% at 74% 50%, #d7a45e 0 70%, transparent 71%),
-    radial-gradient(70% 10% at 36% 76%, #d7a45e 0 70%, transparent 71%);
-  opacity: .45;
+#isomap:active { cursor: grabbing; }
+.iplot { cursor: pointer; }
+.ilabels { pointer-events: none; }
+.iplot:hover image { filter: brightness(1.07); }
+.iplot:active { opacity: .9; }
+.ilabel, .icap, .iplus {
+  text-anchor: middle; font-family: Tajawal, system-ui, sans-serif;
+  font-weight: 800; paint-order: stroke fill;
 }
-
-.spot {
-  position: absolute; left: var(--x); top: var(--y); z-index: 2;
-  transform: translate(-50%, -62%) scale(var(--s, 1));
-  width: 104px; display: grid; place-items: center; cursor: pointer;
-  background: none; border: 0; padding: 0; transition: transform .12s;
+.ilabel { font-size: 13px; fill: #fff; stroke: #2b1c0d; stroke-width: 3.5px; }
+.ilabel.dark { fill: #2b1c0d; stroke: none; font-size: 13px; }
+.icap { font-size: 13px; fill: #fff; stroke: #2b1c0d; stroke-width: 3px; }
+.iplus { font-size: 21px; fill: #2b1c0d; stroke: none; }
+.izoom {
+  position: absolute; inset-inline-end: 10px; top: 10px;
+  display: flex; flex-direction: column; gap: 6px;
 }
-.spot:hover { transform: translate(-50%, -66%) scale(calc(var(--s, 1) * 1.05)); }
-.spot:active { transform: translate(-50%, -60%) scale(var(--s, 1)); }
-.spot .pad {
-  position: absolute; bottom: 14px; width: 86px; height: 34px; border-radius: 50%;
-  background: #b9823c; border: 3px solid var(--ink); z-index: -1;
+.izoom button {
+  width: 40px; height: 40px; border-radius: 12px; cursor: pointer;
+  background: #fdf6e2; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+  font-size: 21px; font-weight: 900; color: var(--ink);
+  display: grid; place-items: center; padding: 0;
 }
-.spot .bld { width: 92px; height: 92px; margin-bottom: 8px; }
-.spot .vname {
-  font: 15px Lalezar, sans-serif; background: #fff; border: 3px solid var(--ink);
-  border-radius: 11px; padding: 0 9px; white-space: nowrap; box-shadow: 0 3px 0 var(--ink);
-}
-.spot .cap {
-  position: absolute; top: 2px; inset-inline-end: 4px;
-  background: var(--teal); border: 3px solid var(--ink); border-radius: 99px;
-  font: 14px Lalezar, sans-serif; padding: 0 8px; box-shadow: 0 2px 0 var(--ink);
-}
-.spot .cap.full { background: var(--orange-2); }
-.spot.empty .pad { background: #cba263; border-style: dashed; }
-.spot.empty .plus {
-  width: 46px; height: 46px; margin-bottom: 12px; border-radius: 50%;
-  background: linear-gradient(#ffe08a, var(--gold)); border: 3px solid var(--ink);
-  display: grid; place-items: center; font: 30px/1 Lalezar, sans-serif; color: var(--ink);
-  box-shadow: 0 4px 0 var(--ink);
-}
-.spot.empty .vname { background: #efe3cb; color: #6b5a42; }
+.izoom button:active { transform: translateY(3px); box-shadow: none; }
+.izoom button svg { width: 20px; height: 20px; }
+@media (max-width: 620px) { #isomap { max-height: 58vh; } }
 
 .plotbox, .shopbox { width: min(86vw, 560px); }
 .plotbox .cslots { max-height: 48vh; overflow: auto; }
