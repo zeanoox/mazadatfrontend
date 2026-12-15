@@ -473,3 +473,7 @@ nav a .ui, nav a svg { width: 26px; height: 26px; }
 /* 20 pins at full zoom: labels only once the map is zoomed in a little */
 .mapbox .node .lbl { transition: opacity .2s; }
 .node .num { width: 24px; height: 24px; font-size: 13px; }
+
+/* two cities a pin-width apart would otherwise stack their labels */
+.node.stagger .lbl, .node.stagger .starrow { transform: translateY(16px); }
+.node.stagger { z-index: 4; }

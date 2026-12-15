@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
 // `icon` is still sent by the API and is used as the fallback if a render
 // is ever missing, so a bad deploy degrades to the old look instead of blank.
-const BUILD = '20261215a';
+const BUILD = '20261215b';
 const ART = '/art/';
 function art(sprite, size, o = {}) {
   const alt = esc(o.alt || '');
@@ -142,20 +142,31 @@ function itemCard(i, { locked, sell } = {}) {
 // Blender rig (warm key upper-left, cool rim, overhead softbox) so a spinning
 // model looks like the same object as its rendered card.
 let _three = null;
+// Two CDNs: this is the one dependency the game loads from outside, and a
+// single blocked host would silently kill the 3D viewer for everyone.
+const THREE_CDNS = [
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/',
+  'https://unpkg.com/three@0.160.0/',
+];
 async function three() {
   if (_three) return _three;
-  const base = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
-  const [T, G, D] = await Promise.all([
-    import(base + 'build/three.module.js'),
-    import(base + 'examples/jsm/loaders/GLTFLoader.js'),
-    import(base + 'examples/jsm/loaders/DRACOLoader.js'),
-  ]);
-  const draco = new D.DRACOLoader();
-  draco.setDecoderPath(base + 'examples/jsm/libs/draco/');
-  const loader = new G.GLTFLoader();
-  loader.setDRACOLoader(draco);
-  _three = { T, loader };
-  return _three;
+  let last;
+  for (const base of THREE_CDNS) {
+    try {
+      const [T, G, D] = await Promise.all([
+        import(base + 'build/three.module.js'),
+        import(base + 'examples/jsm/loaders/GLTFLoader.js'),
+        import(base + 'examples/jsm/loaders/DRACOLoader.js'),
+      ]);
+      const draco = new D.DRACOLoader();
+      draco.setDecoderPath(base + 'examples/jsm/libs/draco/');
+      const loader = new G.GLTFLoader();
+      loader.setDRACOLoader(draco);
+      _three = { T, loader };
+      return _three;
+    } catch (e) { last = e; }
+  }
+  throw last;
 }
 
 async function rotateView(sprite, name, fallbackIcon) {
@@ -363,10 +374,19 @@ V.map = async () => {
     const x0 = cx - w / 2, y0 = cy - h / 2;
     svg.setAttribute('viewBox', `${x0.toFixed(1)} ${y0.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
     box.style.setProperty('--ns', Math.max(0.46, Math.min(1.25, 0.50 * Math.sqrt(z))).toFixed(2));
+    // Place pins, then push a label down when it would land on a neighbour's.
+    // Marrakesh/Casablanca and Amman/Damascus genuinely sit a pin-width apart.
+    const placed = [];
+    const r = box.getBoundingClientRect();
     for (const n of nodes) {
       const [px, py] = prj(+n.dataset.lon, +n.dataset.lat);
-      n.style.left = ((px - x0) / w * 100).toFixed(2) + '%';
-      n.style.top = ((py - y0) / h * 100).toFixed(2) + '%';
+      const fx = (px - x0) / w, fy = (py - y0) / h;
+      n.style.left = (fx * 100).toFixed(2) + '%';
+      n.style.top = (fy * 100).toFixed(2) + '%';
+      const sx = fx * r.width, sy = fy * r.height;
+      const clash = placed.some((q) => Math.abs(q[0] - sx) < 54 && Math.abs(q[1] - sy) < 34);
+      n.classList.toggle('stagger', clash);
+      placed.push([sx, sy]);
     }
   }
   const fit = () => { measure(); z = 1; cx = VW / 2; cy = VH / 2; draw(); };
