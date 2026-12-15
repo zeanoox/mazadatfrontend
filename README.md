@@ -30,6 +30,18 @@ stays crisp at 16 px where a downscaled render would turn to mush.
   in `app.js` at the bucket's CDN subdomain — nothing else changes.
 - To regenerate or add art, see `tools/render/README.md`.
 
+## Deploying
+
+Run `python3 -I tools/stamp.py` **before every deploy** that touches art, JS or
+CSS, then commit the result.
+
+The art is served under stable filenames (`/art/coin.webp`), so when a render
+changes the URL does not — a browser that visited earlier keeps serving the old
+image from cache and the site looks un-deployed even though it is live. The
+stamp appends `?v=<build>` to `app.js`, `style.css`, every `/art/*.webp` and
+every `/models/*.glb`, which makes each deploy a fresh URL. This bit us once:
+the photoreal-to-cartoon re-render shipped under identical filenames.
+
 ## Map
 
 Cities are **not** hand-placed percentages. `app.js` holds real coastline

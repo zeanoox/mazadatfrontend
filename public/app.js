@@ -21,13 +21,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
 // `icon` is still sent by the API and is used as the fallback if a render
 // is ever missing, so a bad deploy degrades to the old look instead of blank.
+const BUILD = '20261215a';
 const ART = '/art/';
 function art(sprite, size, o = {}) {
   const alt = esc(o.alt || '');
-  if (sprite) return `<img class="art ${o.cls || ''}" src="${ART}${sprite}.webp" width="${size}" height="${size}" alt="${alt}" loading="${o.eager ? 'eager' : 'lazy'}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'art fb',textContent:${JSON.stringify(o.fallback || '')}}))">`;
+  if (sprite) return `<img class="art ${o.cls || ''}" src="${ART}${sprite}.webp?v=${BUILD}" width="${size}" height="${size}" alt="${alt}" loading="${o.eager ? 'eager' : 'lazy'}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'art fb',textContent:${JSON.stringify(o.fallback || '')}}))">`;
   return `<span class="art fb ${o.cls || ''}" style="font-size:${Math.round(size * 0.78)}px">${o.fallback || ''}</span>`;
 }
-const coin = (size = 18) => `<img class="coin" src="${ART}coin.webp" width="${size}" height="${size}" alt="عملة">`;
+const coin = (size = 18) => `<img class="coin" src="${ART}coin.webp?v=${BUILD}" width="${size}" height="${size}" alt="عملة">`;
 const ui = (n, cls = '') => `<svg class="ui ${cls}"><use href="#ui-${n}"/></svg>`;
 const stars = (n) => [0, 1, 2].map((i) => ui('star', i < n ? 'st' : 'st off')).join('');
 
@@ -91,7 +92,7 @@ const unlocked = (key) => !S.map || S.map.find((s) => s.key === key)?.unlocked;
 function paintHeader() {
   const u = S.me; if (!u) return;
   $('#h-coins').textContent = fmt(u.available); $('#h-level').textContent = fmt(u.level);
-  const av = $('#h-avatar'); if (av) av.src = ART + (u.sprite || 'char_player') + '.webp';
+  const av = $('#h-avatar'); if (av) av.src = ART + (u.sprite || 'char_player') + '.webp?v=' + BUILD;
 }
 
 // ---------- the lot scene (drawn with CSS: suitcase, garage, container, warehouse, villa)
@@ -189,7 +190,7 @@ async function rotateView(sprite, name, fallbackIcon) {
   const pivot = new T.Group(); scene.add(pivot);
   let dist = 4;
   try {
-    const gltf = await loader.loadAsync(`/models/${sprite}.glb`);
+    const gltf = await loader.loadAsync(`/models/${sprite}.glb?v=${BUILD}`);
     if (stop || !document.body.contains(wrap)) { renderer.dispose(); return; }
     const obj = gltf.scene;
     const box = new T.Box3().setFromObject(obj);
