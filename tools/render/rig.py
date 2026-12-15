@@ -9,8 +9,13 @@ deliberate rather than clip-art.
     almost no perspective distortion.
   - Three-point rig: warm key upper-left (matching the vector set's light
     direction), cool rim behind, broad fill.
-  - Shadow-catcher floor on transparent film, so each PNG drops onto any
-    card colour and still carries a real soft contact shadow.
+  - NO shadow catcher. The baked contact shadow read as a grey smudge on the
+    card backgrounds, so the film is fully transparent and the art sits clean.
+  - Freestyle ink outlines in the UI's own #2b1a0e, so the renders share the
+    game's line language instead of fighting it.
+  - Standard view transform, not Filmic: Filmic rolls highlights off toward
+    white and desaturates, which is right for photoreal and wrong for a
+    cartoon. Standard keeps the colour punchy and flat.
 """
 import math
 import bpy
@@ -18,6 +23,8 @@ from mathutils import Vector
 
 RES = 512
 SAMPLES = 48
+INK = (0.055, 0.028, 0.012)   # #2b1a0e in linear-ish terms
+LINE_PX = 2.4
 
 
 def _clear():
@@ -75,25 +82,19 @@ def setup(camera="product"):
     scene.camera = cam
 
     # ---- key / rim / fill ----
-    k = _area("key", (-2.6, -2.2, 3.4), (0, 0, 0), (3.5, 3.5), 420, (1.0, 0.93, 0.82))
+    k = _area("key", (-2.6, -2.2, 3.4), (0, 0, 0), (4.6, 4.6), 330, (1.0, 0.95, 0.88))
     _track(k)
-    r = _area("rim", (2.4, 2.9, 2.2), (0, 0, 0), (2.6, 2.6), 300, (0.72, 0.84, 1.0))
+    r = _area("rim", (2.4, 2.9, 2.2), (0, 0, 0), (3.2, 3.2), 260, (0.78, 0.87, 1.0))
     _track(r)
-    f = _area("fill", (3.0, -1.6, 1.1), (0, 0, 0), (4.0, 4.0), 90, (1.0, 0.97, 0.95))
+    f = _area("fill", (3.0, -1.6, 1.1), (0, 0, 0), (5.2, 5.2), 210, (1.0, 0.98, 0.96))
     _track(f)
 
     # Overhead softbox. Without it, any flat horizontal metal face mirrors
     # the empty world and renders near-black — a coin's face reads as a hole.
     # Curved metal never shows this, so it's easy to miss until something flat
     # appears in the catalogue.
-    box = _area("softbox", (0, 0, 5.0), (0, 0, 0), (8.0, 8.0), 130, (1.0, 0.97, 0.92))
+    box = _area("softbox", (0, 0, 5.0), (0, 0, 0), (9.0, 9.0), 150, (1.0, 0.98, 0.94))
     box.rotation_euler = (0, 0, 0)
-
-    # ---- shadow catcher ----
-    bpy.ops.mesh.primitive_plane_add(size=24, location=(0, 0, 0))
-    floor = bpy.context.active_object
-    floor.name = "floor"
-    floor.is_shadow_catcher = True
 
     # ---- film / engine ----
     scene.render.engine = "CYCLES"
@@ -107,9 +108,33 @@ def setup(camera="product"):
     scene.render.resolution_y = RES
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.view_settings.view_transform = "Filmic"
-    scene.view_settings.look = "Medium High Contrast"
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    _freestyle(scene)
     return scene
+
+
+def _freestyle(scene):
+    """Ink outline pass, matching the UI's 3px #2b1a0e borders."""
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = LINE_PX
+
+    vl = scene.view_layers[0]
+    vl.use_freestyle = True
+    fs = vl.freestyle_settings
+    for ls in list(fs.linesets):
+        fs.linesets.remove(ls)
+    lineset = fs.linesets.new("ink")
+    lineset.select_silhouette = True
+    lineset.select_border = True
+    lineset.select_crease = True
+    lineset.select_edge_mark = False
+    lineset.select_contour = True
+    style = lineset.linestyle
+    style.color = INK
+    style.thickness = LINE_PX
+    style.caps = "ROUND"
 
 
 def frame_object(objs, margin=1.22):

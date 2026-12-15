@@ -127,11 +127,105 @@ function lotCard(a) {
 }
 function itemCard(i, { locked, sell } = {}) {
   return `<div class="card icard r-${i.rarity} ${locked ? 'locked' : ''}" style="box-shadow:0 6px 0 var(--ink),inset 0 0 0 4px var(--r)">
-    <div class="e">${art(i.sprite, 92, { fallback: i.icon, alt: i.name })}</div><div class="n">${esc(i.name)}</div>
+    <div class="e">${art(i.sprite, 92, { fallback: i.icon, alt: i.name })}${i.sprite && !locked ? `<button class="rot" data-rot="${i.sprite}" data-rotname="${esc(i.name)}" title="عرض ثلاثي الأبعاد">360°</button>` : ''}</div><div class="n">${esc(i.name)}</div>
     <div style="margin:4px 0"><span class="chip rar">${rarAr(i.rarity)}</span> ${i.condition && !locked ? `<span class="chip">${S.meta.conditions[i.condition]?.ar || ''}</span>` : ''}</div>
     ${locked ? '' : `<div class="price disp" style="font-size:20px">${coin(17)} ${fmt(i.value)}</div>`}
     ${sell ? `<button class="btn ok sm full" data-sell="${i.id}" style="margin-top:6px">بيع ${coin(15)} ${fmt(i.value)}</button>` : ''}
     ${i.sold_price ? `<div class="small mut">بِيعت بـ ${fmt(i.sold_price)}</div>` : ''}</div>`;
+}
+
+
+// ---------- 3D rotate viewer
+// three.js is imported lazily, only when a player actually opens an item, so
+// the normal game never pays for it. Lighting here deliberately mirrors the
+// Blender rig (warm key upper-left, cool rim, overhead softbox) so a spinning
+// model looks like the same object as its rendered card.
+let _three = null;
+async function three() {
+  if (_three) return _three;
+  const base = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
+  const [T, G, D] = await Promise.all([
+    import(base + 'build/three.module.js'),
+    import(base + 'examples/jsm/loaders/GLTFLoader.js'),
+    import(base + 'examples/jsm/loaders/DRACOLoader.js'),
+  ]);
+  const draco = new D.DRACOLoader();
+  draco.setDecoderPath(base + 'examples/jsm/libs/draco/');
+  const loader = new G.GLTFLoader();
+  loader.setDRACOLoader(draco);
+  _three = { T, loader };
+  return _three;
+}
+
+async function rotateView(sprite, name, fallbackIcon) {
+  if (!sprite) return;
+  modal(`<div class="rot3d"><div class="rotwrap" id="rotwrap">
+      <div class="rotload"><span class="spin"></span> جاري تحميل المجسّم…</div></div>
+      <p class="small mut" style="text-align:center;margin-top:8px">اسحب للتدوير · عجلة الفأرة للتكبير</p></div>`, name);
+  const wrap = $('#rotwrap');
+  let stop = false;
+  const prev = S.cleanup; S.cleanup = () => { stop = true; prev?.(); };
+
+  let T, loader;
+  try { ({ T, loader } = await three()); }
+  catch { wrap.innerHTML = `<p class="empty">تعذّر تحميل العارض ثلاثي الأبعاد</p>`; return; }
+  if (stop || !document.body.contains(wrap)) return;
+
+  const w = wrap.clientWidth || 320, h = wrap.clientHeight || 320;
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(32, w / h, 0.1, 100);
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(w, h);
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  wrap.innerHTML = '';
+  wrap.appendChild(renderer.domElement);
+
+  scene.add(new T.HemisphereLight(0xdfe8ff, 0x6a4a28, 1.5));
+  const key = new T.DirectionalLight(0xfff2e0, 2.6); key.position.set(-3, 4, 3); scene.add(key);
+  const rim = new T.DirectionalLight(0xc8dcff, 1.5); rim.position.set(3, 2.5, -3); scene.add(rim);
+  const top = new T.DirectionalLight(0xfffaf0, 1.1); top.position.set(0, 6, 0); scene.add(top);
+
+  const pivot = new T.Group(); scene.add(pivot);
+  let dist = 4;
+  try {
+    const gltf = await loader.loadAsync(`/models/${sprite}.glb`);
+    if (stop || !document.body.contains(wrap)) { renderer.dispose(); return; }
+    const obj = gltf.scene;
+    const box = new T.Box3().setFromObject(obj);
+    const size = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
+    obj.position.sub(c);
+    pivot.add(obj);
+    dist = Math.max(size.x, size.y, size.z) / (2 * Math.tan(cam.fov * Math.PI / 360)) * 1.9;
+  } catch {
+    wrap.innerHTML = `<div class="rotfail">${art(sprite, 180, { fallback: fallbackIcon, alt: name })}
+      <p class="small mut">المجسّم غير متاح لهذه القطعة</p></div>`;
+    renderer.dispose(); return;
+  }
+
+  let ry = 0.6, rx = 0.25, auto = true, drag = null, zoom = 1;
+  const pt = (e) => (e.touches ? e.touches[0] : e);
+  const el = renderer.domElement;
+  el.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; auto = false; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    ry += (e.clientX - drag.x) * 0.01;
+    rx = Math.max(-1.2, Math.min(1.2, rx + (e.clientY - drag.y) * 0.01));
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  const end = () => { drag = null; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.max(0.55, Math.min(2.2, zoom * (e.deltaY < 0 ? 0.9 : 1.1))); }, { passive: false });
+
+  (function loop() {
+    if (stop || !document.body.contains(el)) { renderer.dispose(); return; }
+    requestAnimationFrame(loop);
+    if (auto) ry += 0.006;
+    pivot.rotation.set(rx, ry, 0);
+    cam.position.set(0, 0, dist * zoom);
+    cam.lookAt(0, 0, 0);
+    renderer.render(scene, cam);
+  })();
 }
 
 // ---------- views
@@ -178,13 +272,13 @@ function tutorial() {
 // ---------- world geography
 // Coastlines and cities live in ONE lon/lat space and are projected together,
 // so every city lands in its true position instead of a hand-tuned percentage.
-const B = { lon0: -18, lon1: 59, lat0: 40.5, lat1: 11 };
+const B = { lon0: -18, lon1: 61.5, lat0: 40.5, lat1: 11 };
 const VW = 1000, VH = Math.round(VW * (B.lat0 - B.lat1) / (B.lon1 - B.lon0) / Math.cos((B.lat0 + B.lat1) / 2 * Math.PI / 180));
 const prj = (lon, lat) => [(lon - B.lon0) / (B.lon1 - B.lon0) * VW, (B.lat0 - lat) / (B.lat0 - B.lat1) * VH];
 const ring = (a, close = true) => 'M' + a.map(([x, y]) => prj(x, y).map((n) => n.toFixed(1)).join(',')).join('L') + (close ? 'Z' : '');
 const AFRICA = [[-17,11],[-17.4,14.7],[-16.5,16.5],[-16,19.4],[-14.8,21.3],[-13.2,23.7],[-12.9,27.1],[-11.4,28.4],[-9.8,30.4],[-9.3,32.1],[-8.5,33.3],[-7.6,33.6],[-6.8,34],[-6,35.2],[-5,35.4],[-3,35.3],[-1.2,35.7],[0.6,35.8],[3.1,36.8],[5.8,36.9],[8.2,37],[10.2,37.1],[11.1,35.6],[10.7,34],[11.1,33.5],[13.2,32.9],[15.2,32.4],[17.5,31.2],[19.1,30.3],[20.1,32],[21.9,32.9],[24,32.1],[25.2,31.6],[27.2,31.3],[29.9,31.2],[31.2,31.4],[32.3,31.2],[32.6,29.9],[33.6,28],[34.6,27.5],[35.6,24.1],[36.9,22],[37.5,18.6],[39,15.5],[41,14.6],[43.1,12.7],[43.5,11]];
 const ARABIA = [[32.6,29.9],[35,28.1],[36.6,25.6],[38,24.1],[39.2,21.5],[40.6,19.5],[41.8,17.5],[42.6,16],[43.3,12.7],[45,12.8],[48.2,14],[51,15.5],[52.2,17],[54,17],[55.2,17.6],[56.3,18.8],[57.8,20.5],[59.8,22.5],[58.6,23.6],[56.4,24.9],[56.2,26.1],[55.3,25.2],[54.4,24.5],[52.6,24.2],[51.6,24.6],[51.5,25.4],[50.8,25.6],[50.2,26.7],[49.6,27.1],[48.8,28.5],[48,29.4],[47.7,30],[47,30.6],[44,33.1],[42,33.6],[40,34.6],[38,36.4],[36,36],[35.5,33.9],[35.1,32.5],[34.5,31.5],[33.5,31.2],[32.3,31.2]];
-const EURASIA = [[-9.5,40.5],[-6.5,37],[-5.6,36],[-2.1,36.7],[0.9,38.8],[3.3,42.4],[6,43.1],[9,44.4],[12.4,44.2],[13.5,45.7],[16,43.5],[19,42],[21,40],[23,40.5],[26,40],[28.5,40.6],[31,41],[36,41.5],[41,42.5],[41,40.5],[36,36.5],[38,36.4],[40,34.6],[42,33.6],[44,33.1],[47,30.6],[49,30.2],[52,28],[55,26.5],[56.4,26.6],[57.5,25.6],[59,25.2],[59,40.5]];
+const EURASIA = [[-10,46],[-10,38],[-6.5,37],[-5.6,36],[-2.1,36.7],[0.9,38.8],[3.3,42.4],[6,43.1],[9,44.4],[12.4,44.2],[13.5,45.7],[16,43.5],[19,42],[21,40],[23,40.5],[26,40],[28.5,40.6],[31,41],[33,36.6],[36,36.5],[38,36.4],[40,34.6],[42,33.6],[44,33.1],[47,30.6],[49,30.2],[52,28],[55,26.5],[56.4,26.6],[57.5,25.6],[59,25.2],[61.5,25.0],[61.5,46]];
 const NILE = [[31.2,31.4],[31.1,30.4],[31.2,29.3],[32,27.2],[32.9,25.7],[32.7,24.1],[31.3,22],[30.5,20],[32.5,18],[33,15.6]];
 const smoothRing = (a) => {
   const p = a.map(([x, y]) => prj(x, y));
@@ -206,50 +300,132 @@ V.map = async () => {
   const totalStars = map.reduce((t, s) => t + s.stars, 0);
   const geo = map.filter((s) => typeof s.lon === 'number');
 
-  // Frame only what the player has opened (plus the next city), so the map
-  // literally widens as the journey does instead of showing empty ocean.
-  const shown = geo.filter((s, i) => s.unlocked || i === geo.findIndex((x) => !x.unlocked));
-  const pad = 5.5;
-  const box = shown.length
-    ? { l: Math.min(...shown.map((s) => s.lon)) - pad * 1.6, r: Math.max(...shown.map((s) => s.lon)) + pad * 1.6,
-        b: Math.min(...shown.map((s) => s.lat)) - pad, t: Math.max(...shown.map((s) => s.lat)) + pad }
-    : { l: B.lon0, r: B.lon1, b: B.lat1, t: B.lat0 };
-  const [vx0, vy1] = prj(Math.max(B.lon0, box.l), Math.max(B.lat1, box.b));
-  const [vx1, vy0] = prj(Math.min(B.lon1, box.r), Math.min(B.lat0, box.t));
-  const vb = `${vx0.toFixed(0)} ${vy0.toFixed(0)} ${(vx1 - vx0).toFixed(0)} ${(vy1 - vy0).toFixed(0)}`;
-  const span = (vx1 - vx0) / VW;
-  const scale = Math.max(0.52, Math.min(1, 0.36 / Math.max(span, 0.0001)));
+  // The route is drawn as straight segments in stage order starting at
+  // Riyadh. A smoothed spline through the same stops read as a random
+  // squiggle, because the journey order is not a geographic sweep.
   const road = geo.map((s) => [s.lon, s.lat]);
   const done = geo.filter((s) => s.unlocked).map((s) => [s.lon, s.lat]);
-  const pos = (s) => {
-    const [x, y] = prj(s.lon, s.lat);
-    return { left: ((x - vx0) / (vx1 - vx0) * 100).toFixed(2) + '%', top: ((y - vy0) / (vy1 - vy0) * 100).toFixed(2) + '%' };
-  };
 
   app.innerHTML = `<div class="row" style="margin-bottom:10px"><h1 class="title" style="margin:0">خريطة المزادات</h1><span class="pillt" style="font-size:18px">${ui('star')} ${fmt(totalStars)} / ${fmt(map.length * 3)}</span></div>
-    <div class="map" style="--ns:${scale.toFixed(2)}">
-      <svg class="world" viewBox="${vb}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs><linearGradient id="mapSand" x1="0" y1="0" x2=".2" y2="1">
-          <stop offset="0" stop-color="#ffe6b8"/><stop offset=".55" stop-color="#e3b374"/><stop offset="1" stop-color="#b98c48"/></linearGradient></defs>
-        <rect class="sea" x="-200" y="-200" width="${VW + 400}" height="${VH + 400}"/>
+    <div class="map" id="mapbox">
+      <svg class="world" id="world" aria-hidden="true">
+        <defs>
+          <linearGradient id="mapSand" x1="0" y1="0" x2=".15" y2="1">
+            <stop offset="0" stop-color="#ffdf9e"/><stop offset="1" stop-color="#e8b86a"/></linearGradient>
+          <linearGradient id="mapSea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2f8fd0"/><stop offset="1" stop-color="#1b5f96"/></linearGradient>
+        </defs>
+        <rect class="sea" x="-400" y="-400" width="${VW + 800}" height="${VH + 800}"/>
+        <path class="shore" d="${ring(AFRICA)}"/>
+        <path class="shore" d="${ring(ARABIA)}"/>
+        <path class="shore" d="${ring(EURASIA)}"/>
         <path class="land eu" d="${ring(EURASIA)}"/>
         <path class="land" d="${ring(AFRICA)}"/>
         <path class="land" d="${ring(ARABIA)}"/>
         <path class="water" d="${ring(NILE, false)}"/>
-        <path class="road" d="${smoothRing(road)}"/>
-        ${done.length > 1 ? `<path class="road-done" d="${smoothRing(done)}"/>` : ''}
+        <path class="road" d="${ring(road, false)}"/>
+        ${done.length > 1 ? `<path class="road-done" d="${ring(done, false)}"/>` : ''}
       </svg>
-      ${geo.map((s) => { const q = pos(s); return `<a class="node ${s.unlocked ? '' : 'locked'} ${s.key === cur.key ? 'cur' : ''}" style="left:${q.left};top:${q.top}" href="${s.unlocked ? '#/stage/' + s.key : '#/map'}" data-locked="${s.unlocked ? '' : s.index}">
+      <div class="mapctl">
+        <button id="zin" title="تكبير">+</button>
+        <button id="zout" title="تصغير">−</button>
+        <button id="zfit" title="الخريطة كاملة">⤢</button>
+      </div>
+      ${geo.map((s) => `<a class="node ${s.unlocked ? '' : 'locked'} ${s.key === cur.key ? 'cur' : ''}" data-lon="${s.lon}" data-lat="${s.lat}" href="${s.unlocked ? '#/stage/' + s.key : '#/map'}" data-locked="${s.unlocked ? '' : s.index}">
         <span class="pin">${art(s.sprite, 44, { fallback: s.icon, alt: s.ar })}<span class="num">${fmt(s.index)}</span>${s.unlocked && s.live ? `<span class="live">● ${fmt(s.live)}</span>` : ''}${s.unlocked ? '' : ui('lock', 'pinlock')}</span>
-        <span class="lbl">${s.ar}</span><span class="starrow">${s.unlocked ? stars(s.stars) : ''}</span></a>`; }).join('')}
+        <span class="lbl">${s.ar}</span><span class="starrow">${s.unlocked ? stars(s.stars) : ''}</span></a>`).join('')}
     </div>
     <div class="panel" style="margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       ${art(cur.sprite, 64, { fallback: cur.icon, alt: cur.ar })}<div style="flex:1;min-width:180px"><b class="disp" style="font-size:24px">المرحلة ${fmt(cur.index)}: ${cur.ar}</b>
-      <div class="progress" style="background:#ddd"><i style="width:${Math.min(100, (cur.wins / cur.goal) * 100)}%"></i><span style="color:#fff">${fmt(Math.min(cur.wins, cur.goal))} / ${fmt(cur.goal)} فوز ${cur.index < map.length ? 'لفتح المدينة التالية' : ''}</span></div></div>
+      <div class="progress" style="background:#ddd"><i style="width:${Math.min(100, (cur.wins / cur.goal) * 100)}%"></i><span>${fmt(Math.min(cur.wins, cur.goal))} / ${fmt(cur.goal)} فوز ${cur.index < map.length ? 'لفتح المدينة التالية' : ''}</span></div></div>
       <a class="btn pri xl" href="#/stage/${cur.key}">العب الآن ▶</a></div>
     ${S.me.daily_available ? `<button class="btn ok full" id="dly" style="margin-top:14px">استلم المكافأة اليومية</button>` : ''}
     <h2 class="title">مزادات مباشرة في مدنك</h2>
     <div class="grid">${d.live.filter((a) => unlocked(a.location)).slice(0, 6).map(lotCard).join('') || '<div class="empty">لا توجد مزادات مباشرة حالياً</div>'}</div>`;
+
+  // ---- zoom & pan -------------------------------------------------------
+  // The viewBox is built to the CONTAINER's aspect ratio, so 'meet' and
+  // 'slice' agree and projected coords map to container % linearly. Without
+  // that, the SVG letterboxes and the HTML pins drift off their cities.
+  const box = $('#mapbox'), svg = $('#world'), nodes = [...app.querySelectorAll('.node')];
+  let z = 1, cx = VW / 2, cy = VH / 2, fitW = VW, fitH = VH;
+
+  function measure() {
+    const r = box.getBoundingClientRect(), A = r.width / Math.max(r.height, 1);
+    if (VW / VH > A) { fitW = VW; fitH = VW / A; } else { fitH = VH; fitW = VH * A; }
+  }
+  function draw() {
+    const w = fitW / z, h = fitH / z;
+    const maxX = VW + w * 0.25, maxY = VH + h * 0.25;
+    cx = Math.max(-w * 0.25, Math.min(maxX, cx));
+    cy = Math.max(-h * 0.25, Math.min(maxY, cy));
+    const x0 = cx - w / 2, y0 = cy - h / 2;
+    svg.setAttribute('viewBox', `${x0.toFixed(1)} ${y0.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
+    box.style.setProperty('--ns', Math.max(0.46, Math.min(1.25, 0.50 * Math.sqrt(z))).toFixed(2));
+    for (const n of nodes) {
+      const [px, py] = prj(+n.dataset.lon, +n.dataset.lat);
+      n.style.left = ((px - x0) / w * 100).toFixed(2) + '%';
+      n.style.top = ((py - y0) / h * 100).toFixed(2) + '%';
+    }
+  }
+  const fit = () => { measure(); z = 1; cx = VW / 2; cy = VH / 2; draw(); };
+  const zoom = (f, ox, oy) => {
+    const nz = Math.max(1, Math.min(6, z * f));
+    if (nz === z) return;
+    if (ox != null) {            // keep the point under the cursor fixed
+      const w = fitW / z, h = fitH / z, x0 = cx - w / 2, y0 = cy - h / 2;
+      const wx = x0 + ox * w, wy = y0 + oy * h;
+      cx = wx - (wx - cx) * (z / nz); cy = wy - (wy - cy) * (z / nz);
+    }
+    z = nz; draw();
+  };
+  const anchor = () => {
+    if (typeof cur.lon !== 'number') return [null, null];
+    const w = fitW / z, h = fitH / z, x0 = cx - w / 2, y0 = cy - h / 2;
+    const [px, py] = prj(cur.lon, cur.lat);
+    return [(px - x0) / w, (py - y0) / h];
+  };
+  $('#zin').onclick = (e) => { e.preventDefault(); zoom(1.5, ...anchor()); };
+  $('#zout').onclick = (e) => { e.preventDefault(); zoom(1 / 1.5, ...anchor()); };
+  $('#zfit').onclick = (e) => { e.preventDefault(); fit(); };
+  box.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = box.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.18 : 1 / 1.18, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  }, { passive: false });
+
+  let drag = null, moved = 0;
+  const pt = (e) => (e.touches ? e.touches[0] : e);
+  const dist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  let pinch = 0;
+  const down = (e) => {
+    if (e.touches && e.touches.length === 2) { pinch = dist(e); drag = null; return; }
+    const q = pt(e); drag = { x: q.clientX, y: q.clientY }; moved = 0;
+  };
+  const move = (e) => {
+    if (e.touches && e.touches.length === 2 && pinch) {
+      e.preventDefault(); const dn = dist(e); zoom(dn / pinch); pinch = dn; return;
+    }
+    if (!drag) return;
+    const q = pt(e), r = box.getBoundingClientRect();
+    const dx = q.clientX - drag.x, dy = q.clientY - drag.y;
+    moved += Math.abs(dx) + Math.abs(dy);
+    cx -= dx / r.width * (fitW / z); cy -= dy / r.height * (fitH / z);
+    drag = { x: q.clientX, y: q.clientY };
+    if (moved > 6) { e.preventDefault(); box.classList.add('grabbing'); }
+    draw();
+  };
+  const up = () => { drag = null; pinch = 0; box.classList.remove('grabbing'); };
+  box.addEventListener('mousedown', down); addEventListener('mousemove', move); addEventListener('mouseup', up);
+  box.addEventListener('touchstart', down, { passive: true });
+  box.addEventListener('touchmove', move, { passive: false });
+  addEventListener('touchend', up);
+  // a drag that ends on a pin must not also navigate
+  nodes.forEach((n) => n.addEventListener('click', (e) => { if (moved > 6) { e.preventDefault(); e.stopPropagation(); } }, true));
+
+  fit();
+  addEventListener('resize', fit);
+
   app.querySelectorAll('[data-locked]').forEach((n) => n.dataset.locked && (n.onclick = (e) => {
     e.preventDefault(); const s = map[+n.dataset.locked - 1], p = map[+n.dataset.locked - 2];
     toast(`افتح ${s.ar} بالفوز بـ ${fmt(p.goal)} مزادات في ${p.ar}`, 'bad');
@@ -415,6 +591,88 @@ V.room = async (id) => {
   connect();
 };
 
+
+// ---------- مدينتي: buy venues, display items, earn a value bonus
+V.city = async () => {
+  app.innerHTML = `<div class="splash">${ui('storage')}<p>جاري تحميل مدينتك…</p></div>`;
+  const [c, inv] = await Promise.all([call('/api/city'), call('/api/inventory')]);
+  const VEN = S.meta.venues || {};
+  const free = inv.filter((i) => !i.sold_at && !i.plot_id);
+
+  const slot = (p, it) => it
+    ? `<button class="cslot full r-${it.rarity}" data-rm="${it.inv_id}" title="إزالة من العرض">
+         ${art(it.sprite, 54, { fallback: it.icon, alt: it.name })}
+         <span class="v">${coin(13)} ${fmt(it.value)}</span>
+         <span class="up">+${fmt(Number(it.value) - Number(it.base_value))}</span></button>`
+    : `<button class="cslot" data-add="${p.id}" title="أضف قطعة">${ui('question')}<span class="small">فارغ</span></button>`;
+
+  const plotCard = (p) => {
+    const v = VEN[p.venue] || { ar: p.venue, sprite: 'villa' };
+    const slots = [];
+    for (let k = 0; k < p.cap; k++) slots.push(slot(p, p.items[k]));
+    return `<div class="card plot">
+      <div class="phead">${art(v.sprite, 54, { alt: v.ar })}
+        <div class="grow"><b class="disp" style="font-size:21px">${v.ar}</b>
+          <div class="small mut">${fmt(p.items.length)} / ${fmt(p.cap)} مشغولة · القيمة ×${(+p.mult).toFixed(2)}</div></div></div>
+      <div class="cslots">${slots.join('')}</div></div>`;
+  };
+
+  const shopCard = (v) => `<div class="card icard">
+      <div class="e">${art(v.sprite, 86, { alt: v.ar })}</div>
+      <div class="n">${v.ar}</div>
+      <div class="small mut" style="min-height:34px;padding:0 4px">${v.desc || ''}</div>
+      <div class="small"><b>${fmt(v.cap)}</b> أماكن · القيمة <b>×${v.mult.toFixed(2)}</b></div>
+      <div class="small mut">${v.cat ? 'لـ' + catAr(v.cat) : 'أي فئة'}${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>
+      <button class="btn ok sm full" data-buy="${v.key}" style="margin-top:6px">${coin(15)} ${fmt(v.next_price)}</button>
+    </div>`;
+
+  app.innerHTML = `<h1 class="title">مدينتي</h1>
+    <div class="stats">
+      <div class="stat">قيمة المدينة<b class="price">${coin(16)} ${fmt(c.cityValue)}</b></div>
+      <div class="stat">الزيادة من العرض<b class="pos">+${fmt(c.bonus)}</b></div>
+      <div class="stat">الأماكن<b>${fmt(c.used)} / ${fmt(c.capacity)}</b></div>
+    </div>
+    ${c.plots.length ? `<div class="grid" style="margin-top:14px">${c.plots.map(plotCard).join('')}</div>`
+      : `<div class="empty" style="margin-top:14px">لا تملك أي مكان بعد — اشترِ أرضاً أو متجراً لتعرض قطعك وترفع قيمتها.</div>`}
+    <h2 class="title">اشترِ مكاناً</h2>
+    <p class="hint" style="margin-bottom:10px">القطعة المعروضة في مكان يناسب فئتها ترتفع قيمتها عند البيع. كل نسخة إضافية من نفس المكان أغلى من سابقتها.</p>
+    <div class="grid sm">${c.shop.map(shopCard).join('')}</div>`;
+
+  app.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = async () => {
+    const v = c.shop.find((x) => x.key === b.dataset.buy);
+    if (!confirm(`شراء ${v.ar} مقابل ${fmt(v.next_price)}؟`)) return;
+    b.disabled = true;
+    try { const r = await call('/api/city/buy', { method: 'POST', body: { venue: b.dataset.buy } });
+      if (r.user) { S.me = r.user; paintHeader(); }
+      toast(`تم شراء ${v.ar}`, 'gold'); render();
+    } catch (e) { toast(e.message, 'bad'); b.disabled = false; }
+  }));
+
+  app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => {
+    try { await call('/api/city/remove', { method: 'POST', body: { inv_id: b.dataset.rm } }); render(); }
+    catch (e) { toast(e.message, 'bad'); }
+  }));
+
+  app.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => {
+    const p = c.plots.find((x) => x.id === b.dataset.add);
+    const want = (VEN[p.venue] || {}).cat;
+    const pick = free.filter((i) => !want || i.category === want);
+    modal(pick.length
+      ? `<div class="grid sm">${pick.slice(0, 40).map((i) => `<button class="card icard r-${i.rarity}" data-pick="${i.id}">
+            <div class="e">${art(i.sprite, 72, { fallback: i.icon, alt: i.name })}</div>
+            <div class="n">${esc(i.name)}</div>
+            <div class="small">${coin(13)} ${fmt(i.base_value || i.value)} → <b class="pos">${fmt(Math.round((i.base_value || i.value) * p.mult))}</b></div>
+          </button>`).join('')}</div>`
+      : `<p class="empty">لا توجد قطع ${want ? 'من فئة ' + catAr(want) : ''} متاحة. فُز بمزاد أولاً.</p>`,
+      `أضف إلى ${(VEN[p.venue] || {}).ar || ''}`);
+    document.querySelectorAll('[data-pick]').forEach((x) => (x.onclick = async () => {
+      try { await call('/api/city/place', { method: 'POST', body: { inv_id: x.dataset.pick, plot_id: p.id } });
+        closeModal(); render();
+      } catch (e) { toast(e.message, 'bad'); }
+    }));
+  }));
+};
+
 V.storage = async () => {
   const [inv, items] = await Promise.all([call('/api/inventory'), call('/api/items')]);
   const unsold = inv.filter((i) => !i.sold_at), sold = inv.filter((i) => i.sold_at);
@@ -547,6 +805,13 @@ V.admin = async () => {
 };
 
 // ---------- router
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rot]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  rotateView(b.dataset.rot, b.dataset.rotname || '', '');
+}, true);
+
 async function render() {
   S.cleanup?.(); S.cleanup = null; clearTimeout(S.lobbyT);
   let [, view = 'map', arg] = location.hash.split('/');

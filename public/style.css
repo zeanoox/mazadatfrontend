@@ -352,3 +352,124 @@ body:before {
 
 /* broken-image glyphs are ugly while art is still deploying */
 img.art:not([src]), img.coin:not([src]) { visibility: hidden; }
+
+/* ============================================================
+   v4 — cartoon pass
+   Shadows removed (the renders no longer bake one, and the CSS
+   drop-shadows that stood in for depth now read as grime under
+   flat cartoon art). Depth comes from the ink outline instead.
+   ============================================================ */
+
+/* kill every art drop-shadow added in v3 */
+.it, .icard .e .art, .bd .face .art, .avatar .art, .peek .spr,
+.podium > .spr, .herorow .art, .mbox .em .art, .node .starrow,
+.stage-hero .big .art { filter: none !important; }
+
+/* ---------- background: warm desert night, not flat blue ---------- */
+body {
+  background:
+    radial-gradient(60% 17vh at 18% 100%, #7a4320 0 72%, transparent 73%) bottom/100% no-repeat,
+    radial-gradient(66% 15vh at 74% 100%, #6b3a1b 0 74%, transparent 75%) bottom/100% no-repeat,
+    radial-gradient(90% 12vh at 45% 100%, #532c14 0 78%, transparent 79%) bottom/100% no-repeat,
+    radial-gradient(1100px 620px at 50% 104%, #c97b3a 0, transparent 62%),
+    radial-gradient(900px 500px at 12% -6%, #3b4ea8 0, transparent 58%),
+    radial-gradient(760px 430px at 92% 2%, #5b3a8f 0, transparent 55%),
+    linear-gradient(180deg, #14204f 0%, #1d1a44 45%, #38214a 76%, #4a2b38 100%);
+  background-attachment: fixed;
+}
+/* dune silhouette along the bottom, so the page has a horizon */
+.wrap, header, nav, #toasts, #modal { position: relative; z-index: 1; }
+
+/* ---------- map: flatter, inkier ---------- */
+.map { background: #1b5f96; cursor: grab; touch-action: none; }
+.map.grabbing { cursor: grabbing; }
+.world .sea { fill: url(#mapSea); }
+/* a pale shoreline band reads as shallow water and separates land from sea */
+.world .shore {
+  fill: none; stroke: #8fd3f2; stroke-width: 11; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; opacity: .75;
+}
+.world .land {
+  fill: url(#mapSand); stroke: var(--ink); stroke-width: 3.5; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.world .land.eu { fill: #86a06a; }
+.world .water { stroke: #49b4ee; stroke-width: 5; opacity: 1; }
+.world .road {
+  fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  opacity: .2; vector-effect: non-scaling-stroke;
+}
+.world .road-done {
+  fill: none; stroke: var(--gold); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 0.1 10; vector-effect: non-scaling-stroke;
+}
+
+/* ---------- zoom controls ---------- */
+.mapctl {
+  position: absolute; z-index: 6; top: 10px; inset-inline-start: 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.mapctl button {
+  width: 40px; height: 40px; cursor: pointer; border: 3px solid var(--ink); border-radius: 13px;
+  background: linear-gradient(#fff, #ece4d3); box-shadow: 0 4px 0 var(--ink);
+  font: 24px/1 Lalezar, sans-serif; color: var(--ink); display: grid; place-items: center;
+  transition: transform .07s, box-shadow .07s;
+}
+.mapctl button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+
+/* pins keep a crisp ring instead of a soft shadow */
+.node .pin { box-shadow: 0 4px 0 var(--ink); }
+.node .lbl { box-shadow: 0 3px 0 var(--ink); }
+
+/* ---------- مدينتي ---------- */
+nav a { font-size: 13.5px; padding: 5px 3px 3px; }
+nav a .ui, nav a svg { width: 26px; height: 26px; }
+@media (min-width: 560px) { nav a { font-size: 15px; } nav a .ui { width: 30px; height: 30px; } }
+
+.plot { padding: 12px; }
+.phead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.phead .art { flex: none; }
+.cslots { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.cslot {
+  position: relative; cursor: pointer; display: grid; place-items: center; gap: 2px;
+  min-height: 96px; padding: 6px 4px; border: 3px dashed var(--ink); border-radius: 15px;
+  background: #f1ead9; color: var(--mut); font-weight: 800;
+}
+.cslot .ui { width: 30px; height: 30px; opacity: .45; }
+.cslot.full {
+  border-style: solid; background: #fff; box-shadow: inset 0 0 0 4px var(--r);
+  color: var(--ink);
+}
+.cslot .v { display: flex; align-items: center; gap: 3px; font: 15px Lalezar, sans-serif; color: #e07000; }
+.cslot .up {
+  position: absolute; top: -8px; inset-inline-end: -6px; background: var(--green);
+  color: #fff; border: 2px solid var(--ink); border-radius: 99px; padding: 0 7px;
+  font: 13px Lalezar, sans-serif; text-shadow: 0 1px 0 var(--ink);
+}
+.stat .pos { color: #1d9a37; }
+
+/* ---------- 3D rotate viewer ---------- */
+.icard .e { position: relative; }
+.rot {
+  position: absolute; top: -4px; inset-inline-end: -4px; z-index: 2; cursor: pointer;
+  border: 3px solid var(--ink); border-radius: 99px; padding: 0 9px;
+  background: linear-gradient(#ffd35c, var(--orange-2)); color: var(--ink);
+  font: 13px/1.6 Lalezar, sans-serif; box-shadow: 0 3px 0 var(--ink);
+  transition: transform .07s, box-shadow .07s;
+}
+.rot:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.rot3d { width: min(78vw, 420px); }
+.rotwrap {
+  position: relative; width: 100%; aspect-ratio: 1; border: 3px solid var(--ink);
+  border-radius: 20px; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 38%, #fff6e2 0, #e6d6b6 70%, #cdb98f 100%);
+  touch-action: none; cursor: grab;
+}
+.rotwrap:active { cursor: grabbing; }
+.rotwrap canvas { display: block; width: 100% !important; height: 100% !important; }
+.rotload, .rotfail { display: grid; place-items: center; gap: 8px; color: var(--mut); font-weight: 800; }
+
+
+/* 20 pins at full zoom: labels only once the map is zoomed in a little */
+.mapbox .node .lbl { transition: opacity .2s; }
+.node .num { width: 24px; height: 24px; font-size: 13px; }

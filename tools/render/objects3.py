@@ -560,39 +560,165 @@ def city_casablanca():
     return parts
 
 
+
+def city_kasbah():
+    """Mud-brick fort with corner towers — Marrakesh, Tripoli."""
+    parts = [_plinth()]
+    base = cube("ks_b", (1.35, 1.10, 0.95), loc=(0, 0, 0.19 + 0.475))
+    M.assign(base, M.plastic("kasbah_mud", (0.80, 0.44, 0.22, 1)))
+    parts.append(base)
+    for x in (-0.72, 0.72):
+        for y in (-0.58, 0.58):
+            t = cube(f"ks_t{x}{y}", (0.34, 0.34, 1.45), loc=(x, y, 0.19 + 0.725))
+            M.assign(t, M.plastic("kasbah_mud2", (0.86, 0.50, 0.26, 1)))
+            parts.append(t)
+            cap = cone(f"ks_c{x}{y}", r1=0.26, r2=0.0, depth=0.34, loc=(x, y, 0.19 + 1.60), verts=4,
+                       rot=(0, 0, math.radians(45)))
+            M.assign(cap, M.paint("kasbah_cap", (0.42, 0.22, 0.12, 1)))
+            parts.append(cap)
+    for i in range(5):
+        m = cube(f"ks_m{i}", (0.16, 1.12, 0.18), loc=(-0.48 + i * 0.24, 0, 0.19 + 1.04))
+        M.assign(m, M.plastic("kasbah_mud", (0.80, 0.44, 0.22, 1)))
+        parts.append(m)
+    gate = cube("ks_g", (0.36, 0.06, 0.52), loc=(0, -0.57, 0.19 + 0.26))
+    M.assign(gate, M.wood("door_wood"))
+    parts.append(gate)
+    return parts
+
+
+def city_oasis():
+    """Palms around water — Nouakchott, Khartoum."""
+    parts = [_plinth()]
+    pool = cyl("os_p", r=0.62, depth=0.06, loc=(0, 0, 0.21), verts=40)
+    M.assign(pool, M.ceramic("oasis_water", (0.10, 0.62, 0.84, 1)))
+    parts.append(pool)
+    for i, (x, y, h) in enumerate([(-0.52, 0.30, 1.35), (0.48, -0.26, 1.10), (0.16, 0.56, 0.95)]):
+        tr = cyl(f"os_t{i}", r=0.055, depth=h, loc=(x, y, 0.19 + h / 2), verts=12)
+        M.assign(tr, M.wood("palm_trunk", (0.38, 0.25, 0.13, 1)))
+        parts.append(tr)
+        for k in range(6):
+            a = TAU * k / 6
+            fr = cube(f"os_f{i}{k}", (0.52, 0.15, 0.035),
+                      loc=(x + 0.26 * math.cos(a), y + 0.26 * math.sin(a), 0.19 + h),
+                      rot=(0, math.radians(-20), a))
+            M.assign(fr, M.paint("palm_leaf", (0.13, 0.48, 0.19, 1)))
+            parts.append(fr)
+    for i, (x, y) in enumerate([(-0.05, -0.62), (0.70, 0.42)]):
+        d = lathe(f"os_d{i}", [(0.00, 0.00), (0.30, 0.00), (0.22, 0.16), (0.00, 0.22)], segments=20)
+        d.location = (x, y, 0.19)
+        smooth(d, 36)
+        M.assign(d, M.plastic("tent_cloth", (0.92, 0.86, 0.72, 1)))
+        parts.append(d)
+    return parts
+
+
+def city_souk():
+    """Arcaded market street with awnings — Tunis, Algiers, Sanaa, Baghdad."""
+    parts = [_plinth()]
+    for i, (x, h, tint) in enumerate([(-0.66, 1.05, (0.92, 0.84, 0.66, 1)),
+                                      (0.0, 1.38, (0.86, 0.72, 0.50, 1)),
+                                      (0.66, 1.15, (0.94, 0.88, 0.74, 1))]):
+        b = cube(f"sk_b{i}", (0.58, 0.86, h), loc=(x, 0, 0.19 + h / 2))
+        M.assign(b, M.plastic(f"souk_wall{i}", tint))
+        parts.append(b)
+        for k in range(2):
+            w = cube(f"sk_w{i}{k}", (0.17, 0.06, 0.22), loc=(x - 0.14 + k * 0.28, -0.44, 0.19 + h - 0.32))
+            M.assign(w, M.gem("souk_glass", (0.22, 0.46, 0.68, 1)))
+            parts.append(w)
+    for i, tint in enumerate([(0.78, 0.18, 0.16, 1), (0.16, 0.42, 0.62, 1), (0.84, 0.62, 0.16, 1)]):
+        aw = cube(f"sk_a{i}", (0.62, 0.34, 0.05), loc=(-0.66 + i * 0.66, -0.56, 0.19 + 0.62),
+                  rot=(math.radians(-16), 0, 0))
+        M.assign(aw, M.paint(f"awning{i}", tint))
+        parts.append(aw)
+    dome = lathe("sk_d", [(0.00, 0.00), (0.30, 0.00), (0.26, 0.16), (0.13, 0.30), (0.00, 0.34)], segments=28)
+    dome.location = (0, 0, 0.19 + 1.38)
+    smooth(dome, 34)
+    M.assign(dome, M.gold("gold_dome"))
+    parts.append(dome)
+    return parts
+
+
+def city_port():
+    """Quay, crane and moored dhow — Muscat, Manama."""
+    parts = [_plinth()]
+    quay = cube("pt_q", (1.70, 0.70, 0.26), loc=(0, 0.34, 0.19 + 0.13))
+    M.assign(quay, M.plastic("quay_stone", (0.78, 0.74, 0.68, 1)))
+    parts.append(quay)
+    water = cyl("pt_w", r=1.10, depth=0.05, loc=(0, -0.40, 0.21), verts=36)
+    water.scale = (1.0, 0.62, 1.0)
+    M.assign(water, M.ceramic("port_water", (0.10, 0.58, 0.82, 1)))
+    parts.append(water)
+    hull = side_profile("pt_h", [(-0.52, 0.0), (0.52, 0.0), (0.40, 0.22), (-0.44, 0.22)],
+                        0.34, M.wood("dhow_wood", (0.36, 0.21, 0.10, 1)))
+    hull.location = (0.10, -0.26, 0.22)
+    parts.append(hull)
+    mast = cyl("pt_m", r=0.035, depth=0.95, loc=(0.02, -0.42, 0.22 + 0.48), verts=12)
+    M.assign(mast, M.wood("dhow_wood", (0.32, 0.18, 0.08, 1)))
+    parts.append(mast)
+    sail = prism("pt_s", [(0.0, 0.0), (0.62, 0.08), (0.03, 0.95)], height=0.035)
+    sail.rotation_euler = (math.radians(90), 0, 0)
+    sail.location = (0.04, -0.40, 0.24)
+    M.assign(sail, M.plastic("sail_cloth", (0.98, 0.96, 0.91, 1)))
+    parts.append(sail)
+    col = cube("pt_c", (0.14, 0.14, 1.15), loc=(-0.78, 0.46, 0.19 + 0.26 + 0.575))
+    M.assign(col, M.paint("crane_steel", (0.86, 0.44, 0.10, 1)))
+    parts.append(col)
+    arm = cube("pt_ar", (0.95, 0.12, 0.11), loc=(-0.40, 0.46, 0.19 + 1.34))
+    M.assign(arm, M.paint("crane_steel", (0.86, 0.44, 0.10, 1)))
+    parts.append(arm)
+    return parts
+
+
 # ============================ CHARACTERS =================================
+HEAD_Z = 1.55          # head centre
+EYE_Z = HEAD_Z + 0.07
+BROW_Z = HEAD_Z + 0.23
+CAP_Z = BROW_Z + 0.08  # headwear must START above the brows or it eats the face
 
 def _bust(skin, robe, head_fn=None, hair=None):
+    """Cartoon bust proportions: a big head on a small body.
+
+    The earlier version used a realistic head size, which left the face too
+    small to read at 76px once headwear was added. Feature positions are
+    derived from the head radius below, so headwear can be placed relative to
+    the BROW line rather than guessed.
+    """
     parts = []
-    torso = lathe("ch_t", [(0.00, 0.00), (0.72, 0.00), (0.66, 0.26), (0.52, 0.62),
-                           (0.34, 0.86), (0.26, 0.96), (0.00, 0.98)], segments=44)
+    torso = lathe("ch_t", [(0.00, 0.00), (0.74, 0.00), (0.68, 0.24), (0.52, 0.58),
+                           (0.33, 0.82), (0.25, 0.92), (0.00, 0.94)], segments=44)
     smooth(torso, 36)
     M.assign(torso, robe)
     parts.append(torso)
 
-    neck = cyl("ch_n", r=0.17, depth=0.22, loc=(0, 0, 1.02), verts=22)
+    neck = cyl("ch_n", r=0.19, depth=0.20, loc=(0, 0, 0.98), verts=22)
     smooth(neck, 30)
     M.assign(neck, skin)
     parts.append(neck)
 
-    head = sphere("ch_h", r=0.40, loc=(0, 0, 1.42), seg=36, rings=22)
-    head.scale = (0.92, 0.88, 1.06)
+    head = sphere("ch_h", r=0.52, loc=(0, 0, HEAD_Z), seg=36, rings=22)
+    head.scale = (0.94, 0.90, 1.04)
     M.assign(head, skin)
     parts.append(head)
 
+    fy = -0.42          # just inside the front of the head
     for sgn in (1, -1):
-        e = sphere(f"ch_e{sgn}", r=0.055, loc=(sgn * 0.15, -0.33, 1.47), seg=16, rings=10)
+        e = sphere(f"ch_e{sgn}", r=0.085, loc=(sgn * 0.19, fy, EYE_Z), seg=18, rings=12)
         M.assign(e, M.plastic("eye", (0.06, 0.05, 0.05, 1)))
         parts.append(e)
-        br = cube(f"ch_br{sgn}", (0.15, 0.04, 0.035), loc=(sgn * 0.15, -0.34, 1.60),
+        g = sphere(f"ch_g{sgn}", r=0.030, loc=(sgn * 0.21, fy - 0.055, EYE_Z + 0.03), seg=12, rings=8)
+        M.assign(g, M.plastic("eye_glint", (1.0, 1.0, 1.0, 1)))
+        parts.append(g)
+        br = cube(f"ch_br{sgn}", (0.21, 0.05, 0.045), loc=(sgn * 0.19, fy - 0.01, BROW_Z),
                   rot=(0, math.radians(sgn * -7), 0))
         M.assign(br, M.plastic("brow", (0.10, 0.07, 0.05, 1)))
         parts.append(br)
-    nose = sphere("ch_no", r=0.065, loc=(0, -0.38, 1.40), seg=14, rings=10)
+    nose = sphere("ch_no", r=0.085, loc=(0, fy - 0.05, HEAD_Z - 0.02), seg=16, rings=12)
     M.assign(nose, skin)
     parts.append(nose)
-    mouth = cube("ch_m", (0.15, 0.03, 0.028), loc=(0, -0.36, 1.26))
-    M.assign(mouth, M.plastic("mouth", (0.45, 0.22, 0.18, 1)))
+    mouth = lathe("ch_m", [(0.00, 0.00), (0.13, 0.03), (0.00, 0.05)], segments=18)
+    mouth.rotation_euler = (math.radians(-90), 0, 0)
+    mouth.location = (0, fy - 0.02, HEAD_Z - 0.19)
+    M.assign(mouth, M.plastic("mouth", (0.45, 0.20, 0.17, 1)))
     parts.append(mouth)
 
     if hair:
@@ -608,22 +734,29 @@ def char_ghutra():
 
     def head():
         out = []
-        cloth = sphere("gh_c", r=0.46, loc=(0, 0, 1.46), seg=36, rings=22)
-        cloth.scale = (1.0, 0.98, 1.02)
-        for v in cloth.data.vertices:
-            if v.co.z < -0.05:
-                v.co.z *= 0.30
-        smooth(cloth, 40)
-        M.assign(cloth, M.plastic("ghutra_white", (0.97, 0.96, 0.94, 1)))
-        out.append(cloth)
+        # A sphere cannot have an open front — it encloses the face. So the
+        # headcloth is a crown dome that starts ABOVE the brow line, plus a
+        # back drape and two side falls placed behind the face plane.
+        dome = lathe("gh_dome", [(0.00, 0.00), (0.58, 0.00), (0.56, 0.14),
+                                 (0.46, 0.30), (0.27, 0.43), (0.00, 0.47)], segments=40)
+        dome.location = (0, 0.02, CAP_Z)
+        smooth(dome, 40)
+        M.assign(dome, M.plastic("ghutra_white", (0.97, 0.96, 0.94, 1)))
+        out.append(dome)
+
+        back = sphere("gh_back", r=0.52, loc=(0, 0.24, HEAD_Z - 0.04), seg=28, rings=18)
+        back.scale = (1.02, 0.72, 1.08)
+        smooth(back, 40)
+        M.assign(back, M.plastic("ghutra_white", (0.97, 0.96, 0.94, 1)))
+        out.append(back)
+
         for sgn in (1, -1):
-            fall = cube(f"gh_f{sgn}", (0.30, 0.34, 0.76), loc=(sgn * 0.40, 0.06, 1.12),
-                        rot=(0, math.radians(sgn * 6), 0))
-            bevel(fall, 0.07, 3)
-            M.assign(fall, M.plastic("ghutra_white", (0.96, 0.95, 0.93, 1)))
+            fall = cube(f"gh_f{sgn}", (0.26, 0.38, 0.88), loc=(sgn * 0.56, 0.13, HEAD_Z - 0.26))
+            bevel(fall, 0.08, 3)
+            M.assign(fall, M.plastic("ghutra_white2", (0.94, 0.93, 0.90, 1)))
             out.append(fall)
-        for z in (1.70, 1.62):
-            cord = torus("gh_a", major=0.40, minor=0.038, loc=(0, 0, z))
+        for z in (CAP_Z + 0.13, CAP_Z + 0.04):
+            cord = torus("gh_a", major=0.545, minor=0.045, loc=(0, 0.02, z))
             M.assign(cord, M.plastic("agal_black", (0.05, 0.05, 0.06, 1)))
             out.append(cord)
         return out
@@ -637,19 +770,31 @@ def char_hijab():
 
     def head():
         out = []
-        scarf = sphere("hj_s", r=0.47, loc=(0, 0.02, 1.45), seg=36, rings=22)
-        scarf.scale = (1.0, 1.02, 1.05)
-        for v in scarf.data.vertices:
-            if v.co.y < -0.18 and v.co.z > -0.10:
-                v.co.y *= 0.62
-        smooth(scarf, 40)
-        M.assign(scarf, M.plastic("hijab_plum", (0.44, 0.18, 0.48, 1)))
-        out.append(scarf)
-        drape = lathe("hj_d", [(0.00, 0.00), (0.52, 0.10), (0.56, 0.42), (0.40, 0.72), (0.00, 0.80)],
+        dome = lathe("hj_dome", [(0.00, 0.00), (0.61, 0.00), (0.59, 0.15),
+                                 (0.48, 0.32), (0.28, 0.45), (0.00, 0.49)], segments=40)
+        dome.location = (0, 0.02, CAP_Z)
+        smooth(dome, 40)
+        M.assign(dome, M.plastic("hijab_plum", (0.46, 0.19, 0.50, 1)))
+        out.append(dome)
+
+        back = sphere("hj_back", r=0.55, loc=(0, 0.22, HEAD_Z - 0.06), seg=28, rings=18)
+        back.scale = (1.04, 0.78, 1.10)
+        smooth(back, 40)
+        M.assign(back, M.plastic("hijab_plum", (0.46, 0.19, 0.50, 1)))
+        out.append(back)
+
+        # side panels frame the face instead of covering it
+        for sgn in (1, -1):
+            sp = cube(f"hj_s{sgn}", (0.22, 0.50, 0.92), loc=(sgn * 0.57, 0.08, HEAD_Z - 0.28))
+            bevel(sp, 0.09, 3)
+            M.assign(sp, M.plastic("hijab_plum2", (0.42, 0.17, 0.46, 1)))
+            out.append(sp)
+
+        drape = lathe("hj_d", [(0.00, 0.00), (0.56, 0.12), (0.60, 0.46), (0.42, 0.78), (0.00, 0.86)],
                       segments=36, close_top=False)
-        drape.location = (0, 0.04, 0.84)
+        drape.location = (0, 0.10, 0.74)
         smooth(drape, 38)
-        M.assign(drape, M.plastic("hijab_plum", (0.40, 0.16, 0.44, 1)))
+        M.assign(drape, M.plastic("hijab_plum2", (0.40, 0.16, 0.44, 1)))
         out.append(drape)
         return out
 
@@ -661,24 +806,24 @@ def char_cap():
     robe = M.plastic("shirt_blue", (0.12, 0.34, 0.68, 1))
 
     def hair():
-        h = sphere("cp_hair", r=0.41, loc=(0, 0, 1.48), seg=30, rings=18)
-        for v in h.data.vertices:
-            if v.co.z < 0:
-                v.co.z *= 0.2
+        h = lathe("cp_hair", [(0.00, 0.00), (0.42, 0.00), (0.40, 0.13),
+                              (0.30, 0.26), (0.16, 0.34), (0.00, 0.36)], segments=36)
+        h.location = (0, 0.03, CAP_Z - 0.10)
+        h.scale = (1.34, 1.34, 1.1)
         smooth(h, 40)
         M.assign(h, M.plastic("hair_dark", (0.07, 0.05, 0.04, 1)))
         return [h]
 
     def head():
         out = []
-        crown = sphere("cp_c", r=0.42, loc=(0, 0, 1.56), seg=30, rings=18)
+        crown = sphere("cp_c", r=0.55, loc=(0, 0.02, CAP_Z + 0.02), seg=30, rings=18)
         for v in crown.data.vertices:
             if v.co.z < 0:
                 v.co.z *= 0.12
         smooth(crown, 40)
         M.assign(crown, M.paint("cap_red", (0.62, 0.10, 0.08, 1)))
         out.append(crown)
-        peak = cube("cp_p", (0.56, 0.42, 0.055), loc=(0, -0.42, 1.56), rot=(math.radians(-9), 0, 0))
+        peak = cube("cp_p", (0.72, 0.50, 0.06), loc=(0, -0.52, CAP_Z + 0.02), rot=(math.radians(-9), 0, 0))
         bevel(peak, 0.05, 3)
         M.assign(peak, M.paint("cap_red_dark", (0.46, 0.07, 0.06, 1)))
         out.append(peak)
@@ -692,10 +837,10 @@ def char_suit():
     robe = M.plastic("suit_navy", (0.08, 0.10, 0.20, 1))
 
     def hair():
-        h = sphere("st_hair", r=0.41, loc=(0, 0.02, 1.50), seg=30, rings=18)
-        for v in h.data.vertices:
-            if v.co.z < -0.02:
-                v.co.z *= 0.18
+        h = lathe("st_hair", [(0.00, 0.00), (0.42, 0.00), (0.40, 0.12),
+                              (0.31, 0.25), (0.17, 0.33), (0.00, 0.35)], segments=36)
+        h.location = (0, 0.03, CAP_Z - 0.04)
+        h.scale = (1.32, 1.32, 1.1)
         smooth(h, 40)
         M.assign(h, M.plastic("hair_grey", (0.62, 0.62, 0.62, 1)))
         return [h]
@@ -704,10 +849,10 @@ def char_suit():
         out = []
         shirt = lathe("st_sh", [(0.00, 0.00), (0.30, 0.00), (0.26, 0.26), (0.00, 0.30)],
                       segments=28)
-        shirt.location = (0, -0.10, 0.70)
+        shirt.location = (0, -0.12, 0.66)
         M.assign(shirt, M.plastic("shirt_white", (0.96, 0.96, 0.95, 1)))
         out.append(shirt)
-        tie = cube("st_tie", (0.13, 0.10, 0.44), loc=(0, -0.32, 0.72))
+        tie = cube("st_tie", (0.14, 0.10, 0.46), loc=(0, -0.34, 0.68))
         M.assign(tie, M.paint("tie_red", (0.52, 0.06, 0.12, 1)))
         out.append(tie)
         return out
@@ -721,21 +866,29 @@ def char_player():
 
     def head():
         out = []
-        cloth = sphere("pl_c", r=0.46, loc=(0, 0, 1.46), seg=36, rings=22)
-        for v in cloth.data.vertices:
-            if v.co.z < -0.05:
-                v.co.z *= 0.30
-        smooth(cloth, 40)
-        M.assign(cloth, M.plastic("ghutra_red", (0.80, 0.26, 0.20, 1)))
-        out.append(cloth)
+        # A sphere cannot have an open front — it encloses the face. So the
+        # headcloth is a crown dome that starts ABOVE the brow line, plus a
+        # back drape and two side falls placed behind the face plane.
+        dome = lathe("gh_dome", [(0.00, 0.00), (0.58, 0.00), (0.56, 0.14),
+                                 (0.46, 0.30), (0.27, 0.43), (0.00, 0.47)], segments=40)
+        dome.location = (0, 0.02, CAP_Z)
+        smooth(dome, 40)
+        M.assign(dome, M.plastic("ghutra_red", (0.82, 0.27, 0.21, 1)))
+        out.append(dome)
+
+        back = sphere("gh_back", r=0.52, loc=(0, 0.24, HEAD_Z - 0.04), seg=28, rings=18)
+        back.scale = (1.02, 0.72, 1.08)
+        smooth(back, 40)
+        M.assign(back, M.plastic("ghutra_red", (0.82, 0.27, 0.21, 1)))
+        out.append(back)
+
         for sgn in (1, -1):
-            fall = cube(f"pl_f{sgn}", (0.30, 0.34, 0.76), loc=(sgn * 0.40, 0.06, 1.12),
-                        rot=(0, math.radians(sgn * 6), 0))
-            bevel(fall, 0.07, 3)
-            M.assign(fall, M.plastic("ghutra_red", (0.78, 0.24, 0.19, 1)))
+            fall = cube(f"gh_f{sgn}", (0.26, 0.38, 0.88), loc=(sgn * 0.56, 0.13, HEAD_Z - 0.26))
+            bevel(fall, 0.08, 3)
+            M.assign(fall, M.plastic("ghutra_red2", (0.74, 0.22, 0.17, 1)))
             out.append(fall)
-        for z in (1.70, 1.62):
-            cord = torus("pl_a", major=0.40, minor=0.038, loc=(0, 0, z))
+        for z in (CAP_Z + 0.13, CAP_Z + 0.04):
+            cord = torus("gh_a", major=0.545, minor=0.045, loc=(0, 0.02, z))
             M.assign(cord, M.plastic("agal_black", (0.05, 0.05, 0.06, 1)))
             out.append(cord)
         return out
@@ -753,6 +906,8 @@ BUILDERS3 = {
     "city_riyadh": city_riyadh, "city_jeddah": city_jeddah, "city_kuwait": city_kuwait,
     "city_doha": city_doha, "city_dubai": city_dubai, "city_cairo": city_cairo,
     "city_beirut": city_beirut, "city_casablanca": city_casablanca,
+    "city_kasbah": city_kasbah, "city_oasis": city_oasis,
+    "city_souk": city_souk, "city_port": city_port,
     "char_ghutra": char_ghutra, "char_hijab": char_hijab, "char_cap": char_cap,
     "char_suit": char_suit, "char_player": char_player,
 }
