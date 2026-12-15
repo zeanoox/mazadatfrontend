@@ -378,7 +378,7 @@ body {
   background-attachment: fixed;
 }
 /* dune silhouette along the bottom, so the page has a horizon */
-.wrap, header, nav, #toasts, #modal { position: relative; z-index: 1; }
+.wrap { position: relative; z-index: 1; }
 
 /* ---------- map: flatter, inkier ---------- */
 .map { background: #1b5f96; cursor: grab; touch-action: none; }
@@ -477,3 +477,75 @@ nav a .ui, nav a svg { width: 26px; height: 26px; }
 /* two cities a pin-width apart would otherwise stack their labels */
 .node.stagger .lbl, .node.stagger .starrow { transform: translateY(16px); }
 .node.stagger { z-index: 4; }
+
+/* ---------- styled confirm ---------- */
+.confirmbox { min-width: min(74vw, 320px); }
+.cfart { display: grid; place-items: center; margin-bottom: 6px; }
+.confirmbox .chip { font-size: 13px; }
+
+/* the 3D viewer is a small centred popup, not a full page */
+.rot3d { width: min(80vw, 380px); }
+.rotwrap { max-height: 62vh; }
+
+/* ============================================================
+   مدينتي — a village you build on
+   ============================================================ */
+.village {
+  position: relative; width: 100%; aspect-ratio: 16/10; max-height: 70vh;
+  border: 4px solid var(--ink); border-radius: 26px; overflow: hidden;
+  box-shadow: 0 7px 0 var(--ink); margin-top: 14px; isolation: isolate;
+}
+@media (max-width: 620px) { .village { aspect-ratio: 4/5; } }
+.vsky { position: absolute; inset: 0 0 76% 0; background: linear-gradient(#7cc5ea, #cfeaf7); }
+.vground {
+  position: absolute; inset: 22% 0 0 0;
+  background:
+    radial-gradient(70% 40% at 50% 0%, #e8c98a 0 60%, transparent 61%),
+    linear-gradient(180deg, #e3b374 0%, #d9a45f 55%, #c8903f 100%);
+  border-top: 3px solid var(--ink);
+}
+/* a winding path so the plots feel connected */
+.vroad {
+  position: absolute; inset: 22% 0 0 0; pointer-events: none;
+  background:
+    radial-gradient(60% 9% at 24% 26%, #d7a45e 0 70%, transparent 71%),
+    radial-gradient(64% 9% at 74% 50%, #d7a45e 0 70%, transparent 71%),
+    radial-gradient(70% 10% at 36% 76%, #d7a45e 0 70%, transparent 71%);
+  opacity: .45;
+}
+
+.spot {
+  position: absolute; left: var(--x); top: var(--y); z-index: 2;
+  transform: translate(-50%, -62%) scale(var(--s, 1));
+  width: 104px; display: grid; place-items: center; cursor: pointer;
+  background: none; border: 0; padding: 0; transition: transform .12s;
+}
+.spot:hover { transform: translate(-50%, -66%) scale(calc(var(--s, 1) * 1.05)); }
+.spot:active { transform: translate(-50%, -60%) scale(var(--s, 1)); }
+.spot .pad {
+  position: absolute; bottom: 14px; width: 86px; height: 34px; border-radius: 50%;
+  background: #b9823c; border: 3px solid var(--ink); z-index: -1;
+}
+.spot .bld { width: 92px; height: 92px; margin-bottom: 8px; }
+.spot .vname {
+  font: 15px Lalezar, sans-serif; background: #fff; border: 3px solid var(--ink);
+  border-radius: 11px; padding: 0 9px; white-space: nowrap; box-shadow: 0 3px 0 var(--ink);
+}
+.spot .cap {
+  position: absolute; top: 2px; inset-inline-end: 4px;
+  background: var(--teal); border: 3px solid var(--ink); border-radius: 99px;
+  font: 14px Lalezar, sans-serif; padding: 0 8px; box-shadow: 0 2px 0 var(--ink);
+}
+.spot .cap.full { background: var(--orange-2); }
+.spot.empty .pad { background: #cba263; border-style: dashed; }
+.spot.empty .plus {
+  width: 46px; height: 46px; margin-bottom: 12px; border-radius: 50%;
+  background: linear-gradient(#ffe08a, var(--gold)); border: 3px solid var(--ink);
+  display: grid; place-items: center; font: 30px/1 Lalezar, sans-serif; color: var(--ink);
+  box-shadow: 0 4px 0 var(--ink);
+}
+.spot.empty .vname { background: #efe3cb; color: #6b5a42; }
+
+.plotbox, .shopbox { width: min(86vw, 560px); }
+.plotbox .cslots { max-height: 48vh; overflow: auto; }
+.shopbox .grid.sm { max-height: 60vh; overflow: auto; }

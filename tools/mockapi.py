@@ -25,6 +25,18 @@ CITIES = [
     ("cairo", "القاهرة", 31.24, 30.04, 5, "city_cairo", "#ffd04d", "#c98b16"),
     ("beirut", "بيروت", 35.50, 33.89, 6, "city_beirut", "#ff7aa8", "#d1306b"),
     ("casablanca", "الدار البيضاء", -7.59, 33.57, 8, "city_casablanca", "#ff6b4a", "#b8321a"),
+    ("marrakesh", "مراكش", -7.98, 31.63, 8, "city_kasbah", "#ff9d5c", "#c2500f"),
+    ("nouakchott", "نواكشوط", -15.97, 18.08, 9, "city_oasis", "#ffd77a", "#c98b16"),
+    ("algiers", "الجزائر", 3.06, 36.75, 9, "city_souk", "#6be0a8", "#13885a"),
+    ("tunis", "تونس", 10.17, 36.81, 10, "city_port", "#7ab8ff", "#1f5fd0"),
+    ("tripoli", "طرابلس", 13.19, 32.89, 10, "city_kasbah", "#e9a85c", "#9c4a12"),
+    ("khartoum", "الخرطوم", 32.53, 15.59, 11, "city_oasis", "#ffcf6b", "#b07a10"),
+    ("sanaa", "صنعاء", 44.21, 15.37, 11, "city_souk", "#c89bff", "#6d2fc0"),
+    ("muscat", "مسقط", 58.59, 23.59, 12, "city_port", "#5fe0d6", "#0f8f86"),
+    ("manama", "المنامة", 50.59, 26.23, 12, "city_port", "#ff8fc0", "#c01f6b"),
+    ("baghdad", "بغداد", 44.36, 33.31, 13, "city_souk", "#ffc24d", "#a86a00"),
+    ("damascus", "دمشق", 36.29, 33.51, 13, "city_kasbah", "#9fe36b", "#3f8a12"),
+    ("amman", "عمّان", 35.93, 31.95, 14, "city_souk", "#ff7a5c", "#b8311a"),
 ]
 UNLOCKED = 5
 LOTS = {
@@ -61,6 +73,17 @@ ITEMS = [
     (11, "جيتار قديم", "guitar", "junk", "misc", 300),
     (12, "مصباح سحري الملكي", "magiclamp", "epic", "treasures", 21000),
 ]
+VENUES = {
+  "land":       {"ar": "أرض فضاء", "sprite": "villa", "cat": None, "cap": 4, "price": 6000, "mult": 1.05, "desc": "أرض مفتوحة تعرض فيها أي قطعة."},
+  "jewelry":    {"ar": "متجر مجوهرات", "sprite": "diamondring", "cat": "gold", "cap": 6, "price": 26000, "mult": 1.35, "desc": "واجهة زجاجية تُبرز الذهب."},
+  "showroom":   {"ar": "معرض سيارات", "sprite": "sportscar", "cat": "cars", "cap": 5, "price": 42000, "mult": 1.40, "desc": "صالة عرض بإضاءة."},
+  "gallery":    {"ar": "صالة عرض فنية", "sprite": "painting", "cat": "art", "cap": 6, "price": 31000, "mult": 1.35, "desc": "جدران بيضاء وإضاءة موجّهة."},
+  "museum":     {"ar": "متحف التحف", "sprite": "vase", "cat": "antiques", "cap": 6, "price": 29000, "mult": 1.35, "desc": "خزائن محكمة."},
+  "watchvault": {"ar": "خزنة الساعات", "sprite": "watch", "cat": "watches", "cap": 7, "price": 33000, "mult": 1.38, "desc": "خزنة مناخية."},
+  "treasury":   {"ar": "خزنة الكنوز", "sprite": "chest", "cat": "treasures", "cap": 5, "price": 62000, "mult": 1.50, "desc": "أعلى زيادة في القيمة."},
+  "realty":     {"ar": "مكتب عقارات", "sprite": "palace", "cat": "realestate", "cap": 5, "price": 46000, "mult": 1.42, "desc": "يدير محفظة عقاراتك."},
+}
+
 BOTS = [("أبو فهد", "char_ghutra", 23), ("نورة", "char_hijab", 17),
         ("المحترف", "char_suit", 52), ("سعود", "char_cap", 9)]
 
@@ -114,7 +137,7 @@ def route(p):
 
 
 route("/api/meta")(lambda q: {"lots": LOTS, "stages": stages(), "rarities": RARITIES,
-                              "categories": CATS,
+                              "categories": CATS, "venues": VENUES,
                               "conditions": {"damaged": {"ar": "تالفة"}, "good": {"ar": "جيدة"},
                                              "mint": {"ar": "ممتازة"}}})
 route("/api/me")(lambda q: ME)
@@ -123,9 +146,52 @@ route("/api/auctions")(lambda q: {"now": NOW(), "live": [auction(i) for i in ran
                                   "upcoming": [auction(9, "scheduled")],
                                   "ended": [auction(7, "ended")]})
 route("/api/items")(lambda q: [item(i) for i in ITEMS])
-route("/api/inventory")(lambda q: [dict(item(i), condition="good", price=1200,
-                                        acquired_at=NOW(), sold_at=None, auction_id="a1")
-                                   for i in ITEMS[:8]])
+def _inv():
+    out = []
+    for n, i in enumerate(ITEMS):
+        d = dict(item(i), condition="good", price=1200, acquired_at=NOW(),
+                 sold_at=None, auction_id="a1")
+        d["base_value"] = d["value"]
+        placed = n < 3
+        d["plot_id"] = ("p%d" % n) if placed else None
+        d["mult"] = 1.4 if placed else 1
+        d["value"] = int(d["base_value"] * d["mult"])
+        out.append(d)
+    return out
+
+
+route("/api/inventory")(lambda q: _inv())
+
+
+def _city(q):
+    inv = _inv()
+    def entry(k, mult):
+        return {"inv_id": inv[k]["id"], "name": inv[k]["name"], "sprite": inv[k]["sprite"],
+                "icon": "🎁", "rarity": inv[k]["rarity"], "category": inv[k]["category"],
+                "base_value": inv[k]["base_value"], "value": int(inv[k]["base_value"] * mult)}
+    plots = [
+        {"id": "p0", "venue": "showroom", "cap": 5, "mult": 1.40, "price": 42000,
+         "bought_at": NOW(), "items": [entry(0, 1.40)]},
+        {"id": "p1", "venue": "jewelry", "cap": 6, "mult": 1.35, "price": 26000,
+         "bought_at": NOW(), "items": [entry(1, 1.35), entry(2, 1.35)]},
+        {"id": "p2", "venue": "land", "cap": 4, "mult": 1.05, "price": 6000,
+         "bought_at": NOW(), "items": []},
+    ]
+    owned = {}
+    for pl in plots:
+        owned[pl["venue"]] = owned.get(pl["venue"], 0) + 1
+    shop = [dict(v, key=k, owned=owned.get(k, 0),
+                 next_price=int(v["price"] * (1.7 ** owned.get(k, 0))))
+            for k, v in VENUES.items()]
+    cap = sum(pl["cap"] for pl in plots)
+    used = sum(len(pl["items"]) for pl in plots)
+    cv = sum(i["value"] for pl in plots for i in pl["items"])
+    bv = sum(i["base_value"] for pl in plots for i in pl["items"])
+    return {"plots": plots, "shop": shop, "capacity": cap, "used": used,
+            "cityValue": cv, "baseValue": bv, "bonus": cv - bv}
+
+
+route("/api/city")(_city)
 route("/api/history")(lambda q: [{"id": "a1", "lot_type": "container", "location": "dubai",
                                   "item_name": None, "icon": None, "sprite": None,
                                   "status": "ended", "my_bid": 14000, "my_bids": 4,

@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
 // `icon` is still sent by the API and is used as the fallback if a render
 // is ever missing, so a bad deploy degrades to the old look instead of blank.
-const BUILD = '20261215b';
+const BUILD = '20261215c';
 const ART = '/art/';
 function art(sprite, size, o = {}) {
   const alt = esc(o.alt || '');
@@ -50,6 +50,24 @@ const SFX = { bid: () => tone([660, 880]), rival: () => tone([520], 0.06, 'squar
 // ---------- ui helpers
 function toast(msg, cls = '') { const t = document.createElement('div'); t.className = 'toast ' + cls; t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
 function modal(html, ribbon) { const m = $('#modal'); m.innerHTML = `<div class="mbox">${ribbon ? `<div class="ribbon">${ribbon}</div>` : ''}${html}</div>`; m.hidden = false; m.onclick = (e) => { if (e.target === m || e.target.closest('[data-close]')) closeModal(); }; }
+/** Site-styled confirm. Resolves true/false; never uses window.confirm,
+ *  which ignores the game's visual language entirely. */
+function confirmBox(html, okLabel = 'تأكيد', ribbon = '') {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; closeModal(); resolve(v); };
+    modal(`<div class="confirmbox">${html}
+      <div class="row" style="margin-top:16px;gap:10px;justify-content:center">
+        <button class="btn" id="cfno">إلغاء</button>
+        <button class="btn ok" id="cfyes">${okLabel}</button>
+      </div></div>`, ribbon);
+    $('#cfyes').onclick = () => finish(true);
+    $('#cfno').onclick = () => finish(false);
+    const m = $('#modal');
+    m.onclick = (e) => { if (e.target === m || e.target.closest('[data-close]')) finish(false); };
+  });
+}
+
 function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 function confetti() { const CC = ['#ffc83d', '#ff8a00', '#35e0cf', '#ff3d6e', '#7be36b']; for (let i = 0; i < 40; i++) { const c = document.createElement('div'); c.className = 'confetti'; c.style.background = CC[i % 5]; c.style.left = Math.random() * 100 + 'vw'; c.style.animationDuration = 2 + Math.random() * 2 + 's'; c.style.animationDelay = Math.random() * 0.6 + 's'; document.body.append(c); setTimeout(() => c.remove(), 5000); } }
 const toAr = (s) => String(s).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -315,8 +333,36 @@ V.map = async () => {
   // The route is drawn as straight segments in stage order starting at
   // Riyadh. A smoothed spline through the same stops read as a random
   // squiggle, because the journey order is not a geographic sweep.
-  const road = geo.map((s) => [s.lon, s.lat]);
-  const done = geo.filter((s) => s.unlocked).map((s) => [s.lon, s.lat]);
+  // Stage order is a game progression, not a journey: drawn literally it
+  // hops across the map. The ROAD is laid out as a nearest-neighbour tour
+  // from Riyadh instead, so it reads as one continuous route. This changes
+  // only the line on the map — unlock order is untouched.
+  const span = (a, b) => {
+    const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
+    return Math.hypot((a.lon - b.lon) * k, a.lat - b.lat);
+  };
+  const tour = (() => {
+    const left = geo.slice();
+    if (!left.length) return [];
+    let k = left.findIndex((c) => c.key === 'riyadh');
+    let cur = left.splice(k < 0 ? 0 : k, 1)[0];
+    const out = [cur];
+    while (left.length) {
+      let bi = 0, bd = Infinity;
+      left.forEach((c, i) => { const d = span(cur, c); if (d < bd) { bd = d; bi = i; } });
+      cur = left.splice(bi, 1)[0];
+      out.push(cur);
+    }
+    return out;
+  })();
+  const road = tour.map((s) => [s.lon, s.lat]);
+  // highlight only the legs whose BOTH ends are open
+  const legs = [];
+  for (let i = 0; i < tour.length - 1; i++) {
+    if (tour[i].unlocked && tour[i + 1].unlocked) {
+      legs.push([[tour[i].lon, tour[i].lat], [tour[i + 1].lon, tour[i + 1].lat]]);
+    }
+  }
 
   app.innerHTML = `<div class="row" style="margin-bottom:10px"><h1 class="title" style="margin:0">خريطة المزادات</h1><span class="pillt" style="font-size:18px">${ui('star')} ${fmt(totalStars)} / ${fmt(map.length * 3)}</span></div>
     <div class="map" id="mapbox">
@@ -336,7 +382,7 @@ V.map = async () => {
         <path class="land" d="${ring(ARABIA)}"/>
         <path class="water" d="${ring(NILE, false)}"/>
         <path class="road" d="${ring(road, false)}"/>
-        ${done.length > 1 ? `<path class="road-done" d="${ring(done, false)}"/>` : ''}
+        ${legs.map((g) => `<path class="road-done" d="${ring(g, false)}"/>`).join('')}
       </svg>
       <div class="mapctl">
         <button id="zin" title="تكبير">+</button>
@@ -613,39 +659,35 @@ V.room = async (id) => {
 };
 
 
-// ---------- مدينتي: buy venues, display items, earn a value bonus
+// ---------- مدينتي: a village you build on, not a list of cards
+// Plots are laid out on staggered rows and scaled by depth, so the city reads
+// as a place rather than a grid. A plot's index in the array picks its spot.
+const SPOTS = [
+  [20, 34, 0.80], [45, 30, 0.78], [70, 34, 0.80], [89, 40, 0.84],
+  [11, 56, 0.90], [35, 52, 0.88], [59, 54, 0.89], [84, 60, 0.93],
+  [20, 78, 1.00], [45, 76, 0.99], [70, 78, 1.00], [90, 84, 1.04],
+];
+
 V.city = async () => {
-  app.innerHTML = `<div class="splash">${ui('storage')}<p>جاري تحميل مدينتك…</p></div>`;
+  app.innerHTML = `<div class="splash">${ui('city')}<p>جاري تحميل مدينتك…</p></div>`;
   const [c, inv] = await Promise.all([call('/api/city'), call('/api/inventory')]);
   const VEN = S.meta.venues || {};
-  const free = inv.filter((i) => !i.sold_at && !i.plot_id);
+  const free = () => inv.filter((i) => !i.sold_at && !i.plot_id);
 
-  const slot = (p, it) => it
-    ? `<button class="cslot full r-${it.rarity}" data-rm="${it.inv_id}" title="إزالة من العرض">
-         ${art(it.sprite, 54, { fallback: it.icon, alt: it.name })}
-         <span class="v">${coin(13)} ${fmt(it.value)}</span>
-         <span class="up">+${fmt(Number(it.value) - Number(it.base_value))}</span></button>`
-    : `<button class="cslot" data-add="${p.id}" title="أضف قطعة">${ui('question')}<span class="small">فارغ</span></button>`;
-
-  const plotCard = (p) => {
+  const spotHtml = (i) => {
+    const [x, y, sc] = SPOTS[i] || [50, 50, 1];
+    const p = c.plots[i];
+    if (!p) {
+      return `<button class="spot empty" style="--x:${x}%;--y:${y}%;--s:${sc}" data-shop="${i}">
+        <span class="pad"></span><span class="plus">+</span><span class="vname">أرض للبيع</span></button>`;
+    }
     const v = VEN[p.venue] || { ar: p.venue, sprite: 'villa' };
-    const slots = [];
-    for (let k = 0; k < p.cap; k++) slots.push(slot(p, p.items[k]));
-    return `<div class="card plot">
-      <div class="phead">${art(v.sprite, 54, { alt: v.ar })}
-        <div class="grow"><b class="disp" style="font-size:21px">${v.ar}</b>
-          <div class="small mut">${fmt(p.items.length)} / ${fmt(p.cap)} مشغولة · القيمة ×${(+p.mult).toFixed(2)}</div></div></div>
-      <div class="cslots">${slots.join('')}</div></div>`;
+    return `<button class="spot built" style="--x:${x}%;--y:${y}%;--s:${sc}" data-plot="${p.id}">
+      <span class="pad"></span>
+      ${art(v.sprite, 92, { alt: v.ar, cls: 'bld' })}
+      <span class="cap ${p.items.length >= p.cap ? 'full' : ''}">${fmt(p.items.length)}/${fmt(p.cap)}</span>
+      <span class="vname">${v.ar}</span></button>`;
   };
-
-  const shopCard = (v) => `<div class="card icard">
-      <div class="e">${art(v.sprite, 86, { alt: v.ar })}</div>
-      <div class="n">${v.ar}</div>
-      <div class="small mut" style="min-height:34px;padding:0 4px">${v.desc || ''}</div>
-      <div class="small"><b>${fmt(v.cap)}</b> أماكن · القيمة <b>×${v.mult.toFixed(2)}</b></div>
-      <div class="small mut">${v.cat ? 'لـ' + catAr(v.cat) : 'أي فئة'}${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>
-      <button class="btn ok sm full" data-buy="${v.key}" style="margin-top:6px">${coin(15)} ${fmt(v.next_price)}</button>
-    </div>`;
 
   app.innerHTML = `<h1 class="title">مدينتي</h1>
     <div class="stats">
@@ -653,45 +695,92 @@ V.city = async () => {
       <div class="stat">الزيادة من العرض<b class="pos">+${fmt(c.bonus)}</b></div>
       <div class="stat">الأماكن<b>${fmt(c.used)} / ${fmt(c.capacity)}</b></div>
     </div>
-    ${c.plots.length ? `<div class="grid" style="margin-top:14px">${c.plots.map(plotCard).join('')}</div>`
-      : `<div class="empty" style="margin-top:14px">لا تملك أي مكان بعد — اشترِ أرضاً أو متجراً لتعرض قطعك وترفع قيمتها.</div>`}
-    <h2 class="title">اشترِ مكاناً</h2>
-    <p class="hint" style="margin-bottom:10px">القطعة المعروضة في مكان يناسب فئتها ترتفع قيمتها عند البيع. كل نسخة إضافية من نفس المكان أغلى من سابقتها.</p>
-    <div class="grid sm">${c.shop.map(shopCard).join('')}</div>`;
+    <div class="village" id="village">
+      <div class="vsky"></div><div class="vground"></div><div class="vroad"></div>
+      ${SPOTS.map((_, i) => spotHtml(i)).join('')}
+    </div>
+    <p class="hint" style="margin-top:12px">اضغط على مبنى لعرض قطعك فيه، أو على أرض فارغة لشراء مكان جديد. القطعة في مكان يناسب فئتها ترتفع قيمتها عند البيع.</p>`;
 
-  app.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = async () => {
-    const v = c.shop.find((x) => x.key === b.dataset.buy);
-    if (!confirm(`شراء ${v.ar} مقابل ${fmt(v.next_price)}؟`)) return;
-    b.disabled = true;
-    try { const r = await call('/api/city/buy', { method: 'POST', body: { venue: b.dataset.buy } });
-      if (r.user) { S.me = r.user; paintHeader(); }
-      toast(`تم شراء ${v.ar}`, 'gold'); render();
-    } catch (e) { toast(e.message, 'bad'); b.disabled = false; }
-  }));
+  // ---- open a building: its slots ----
+  const openPlot = (id) => {
+    const p = c.plots.find((x) => x.id === id);
+    const v = VEN[p.venue] || { ar: p.venue, sprite: 'villa' };
+    const slots = [];
+    for (let k = 0; k < p.cap; k++) {
+      const it = p.items[k];
+      slots.push(it
+        ? `<button class="cslot full r-${it.rarity}" data-rm="${it.inv_id}" title="إزالة من العرض">
+             ${art(it.sprite, 54, { fallback: it.icon, alt: it.name })}
+             <span class="v">${coin(13)} ${fmt(it.value)}</span>
+             <span class="up">+${fmt(Number(it.value) - Number(it.base_value))}</span></button>`
+        : `<button class="cslot" data-add="${p.id}">${ui('question')}<span class="small">فارغ</span></button>`);
+    }
+    modal(`<div class="plotbox">
+      <div class="phead">${art(v.sprite, 54, { alt: v.ar })}
+        <div class="grow"><b class="disp" style="font-size:21px">${v.ar}</b>
+          <div class="small mut">${fmt(p.items.length)} / ${fmt(p.cap)} مشغولة · القيمة ×${(+p.mult).toFixed(2)}</div></div></div>
+      <div class="cslots">${slots.join('')}</div></div>`, v.ar);
+    wire();
+  };
 
-  app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => {
-    try { await call('/api/city/remove', { method: 'POST', body: { inv_id: b.dataset.rm } }); render(); }
-    catch (e) { toast(e.message, 'bad'); }
-  }));
+  // ---- open the shop for an empty plot ----
+  const openShop = () => {
+    modal(`<div class="shopbox"><div class="grid sm">${c.shop.map((v) => `
+      <div class="card icard">
+        <div class="e">${art(v.sprite, 78, { alt: v.ar })}</div>
+        <div class="n">${v.ar}</div>
+        <div class="small mut" style="min-height:30px;padding:0 4px">${v.desc || ''}</div>
+        <div class="small"><b>${fmt(v.cap)}</b> أماكن · <b>×${v.mult.toFixed(2)}</b></div>
+        <div class="small mut">${v.cat ? 'لـ' + catAr(v.cat) : 'أي فئة'}${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>
+        <button class="btn ok sm full" data-buy="${v.key}" style="margin-top:6px">${coin(15)} ${fmt(v.next_price)}</button>
+      </div>`).join('')}</div></div>`, 'اشترِ مكاناً');
+    wire();
+  };
 
-  app.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => {
-    const p = c.plots.find((x) => x.id === b.dataset.add);
-    const want = (VEN[p.venue] || {}).cat;
-    const pick = free.filter((i) => !want || i.category === want);
-    modal(pick.length
-      ? `<div class="grid sm">${pick.slice(0, 40).map((i) => `<button class="card icard r-${i.rarity}" data-pick="${i.id}">
-            <div class="e">${art(i.sprite, 72, { fallback: i.icon, alt: i.name })}</div>
-            <div class="n">${esc(i.name)}</div>
-            <div class="small">${coin(13)} ${fmt(i.base_value || i.value)} → <b class="pos">${fmt(Math.round((i.base_value || i.value) * p.mult))}</b></div>
-          </button>`).join('')}</div>`
-      : `<p class="empty">لا توجد قطع ${want ? 'من فئة ' + catAr(want) : ''} متاحة. فُز بمزاد أولاً.</p>`,
-      `أضف إلى ${(VEN[p.venue] || {}).ar || ''}`);
-    document.querySelectorAll('[data-pick]').forEach((x) => (x.onclick = async () => {
-      try { await call('/api/city/place', { method: 'POST', body: { inv_id: x.dataset.pick, plot_id: p.id } });
-        closeModal(); render();
+  function wire() {
+    document.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = async () => {
+      const v = c.shop.find((x) => x.key === b.dataset.buy);
+      const ok = await confirmBox(`<div class="cfart">${art(v.sprite, 96, { alt: v.ar })}</div>
+        <p style="text-align:center;font-weight:800;font-size:17px">شراء <b>${v.ar}</b>؟</p>
+        <div class="row" style="justify-content:center;gap:14px;margin-top:6px">
+          <span class="chip">${fmt(v.cap)} أماكن</span><span class="chip">القيمة ×${v.mult.toFixed(2)}</span></div>
+        <p class="disp" style="text-align:center;font-size:26px;margin-top:10px">${coin(22)} ${fmt(v.next_price)}</p>`,
+        'اشترِ', 'تأكيد الشراء');
+      if (!ok) return;
+      try {
+        const r = await call('/api/city/buy', { method: 'POST', body: { venue: b.dataset.buy } });
+        if (r.user) { S.me = r.user; paintHeader(); }
+        toast(`تم شراء ${v.ar}`, 'gold'); closeModal(); render();
       } catch (e) { toast(e.message, 'bad'); }
     }));
-  }));
+
+    document.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => {
+      try { await call('/api/city/remove', { method: 'POST', body: { inv_id: b.dataset.rm } }); closeModal(); render(); }
+      catch (e) { toast(e.message, 'bad'); }
+    }));
+
+    document.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => {
+      const p = c.plots.find((x) => x.id === b.dataset.add);
+      const want = (VEN[p.venue] || {}).cat;
+      const pick = free().filter((i) => !want || i.category === want);
+      modal(pick.length
+        ? `<div class="grid sm">${pick.slice(0, 40).map((i) => `<button class="card icard r-${i.rarity}" data-pick="${i.id}">
+              <div class="e">${art(i.sprite, 72, { fallback: i.icon, alt: i.name })}</div>
+              <div class="n">${esc(i.name)}</div>
+              <div class="small">${coin(13)} ${fmt(i.base_value || i.value)} → <b class="pos">${fmt(Math.round((i.base_value || i.value) * p.mult))}</b></div>
+            </button>`).join('')}</div>`
+        : `<p class="empty">لا توجد قطع ${want ? 'من فئة ' + catAr(want) : ''} متاحة. فُز بمزاد أولاً.</p>`,
+        `أضف إلى ${(VEN[p.venue] || {}).ar || ''}`);
+      document.querySelectorAll('[data-pick]').forEach((x) => (x.onclick = async () => {
+        try { await call('/api/city/place', { method: 'POST', body: { inv_id: x.dataset.pick, plot_id: p.id } });
+          closeModal(); render();
+        } catch (e) { toast(e.message, 'bad'); }
+      }));
+    }));
+  }
+
+  app.querySelectorAll('[data-plot]').forEach((b) => (b.onclick = () => openPlot(b.dataset.plot)));
+  app.querySelectorAll('[data-shop]').forEach((b) => (b.onclick = openShop));
 };
 
 V.storage = async () => {
