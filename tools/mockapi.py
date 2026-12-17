@@ -82,6 +82,12 @@ VENUES = {
   "watchvault": {"ar": "خزنة الساعات", "sprite": "watch", "cat": "watches", "cap": 7, "price": 33000, "mult": 1.38, "desc": "خزنة مناخية."},
   "treasury":   {"ar": "خزنة الكنوز", "sprite": "chest", "cat": "treasures", "cap": 5, "price": 62000, "mult": 1.50, "desc": "أعلى زيادة في القيمة."},
   "realty":     {"ar": "مكتب عقارات", "sprite": "palace", "cat": "realestate", "cap": 5, "price": 46000, "mult": 1.42, "desc": "يدير محفظة عقاراتك."},
+  "fountain":   {"ar": "نافورة", "sprite": "lmk_fountain", "kind": "landmark", "cap": 0, "price": 18000, "mult": 1, "boost": 0.03, "worth": 9000, "desc": "نافورة تتوسّط ساحة المدينة."},
+  "park":       {"ar": "حديقة", "sprite": "lmk_park", "kind": "landmark", "cap": 0, "price": 24000, "mult": 1, "boost": 0.04, "worth": 12000, "desc": "حديقة نخيل تجمّل الحي."},
+  "market":     {"ar": "سوق شعبي", "sprite": "lmk_market", "kind": "landmark", "cap": 0, "price": 38000, "mult": 1, "boost": 0.06, "worth": 20000, "desc": "سوق يجذب الزوّار."},
+  "monument":   {"ar": "نُصب تذكاري", "sprite": "lmk_monument", "kind": "landmark", "cap": 0, "price": 52000, "mult": 1, "boost": 0.07, "worth": 30000, "desc": "مسلّة تُعلن مكانة مدينتك."},
+  "clocktower": {"ar": "برج الساعة", "sprite": "lmk_clocktower", "kind": "landmark", "cap": 0, "price": 74000, "mult": 1, "boost": 0.09, "worth": 44000, "desc": "برج ساعة يُرى من كل حي."},
+  "mosque":     {"ar": "مسجد", "sprite": "lmk_mosque", "kind": "landmark", "cap": 0, "price": 96000, "mult": 1, "boost": 0.12, "worth": 60000, "desc": "أعلى زيادة في قيمة المدينة."},
 }
 
 BOTS = [("أبو فهد", "char_ghutra", 23), ("نورة", "char_hijab", 17),
@@ -176,6 +182,10 @@ def _city(q):
          "bought_at": NOW(), "items": [entry(1, 1.35), entry(2, 1.35)]},
         {"id": "p2", "venue": "land", "cap": 4, "mult": 1.05, "price": 6000,
          "bought_at": NOW(), "items": []},
+        {"id": "p3", "venue": "fountain", "cap": 0, "mult": 1, "boost": 0.03,
+         "price": 18000, "bought_at": NOW(), "items": []},
+        {"id": "p4", "venue": "mosque", "cap": 0, "mult": 1, "boost": 0.12,
+         "price": 96000, "bought_at": NOW(), "items": []},
     ]
     owned = {}
     for pl in plots:
@@ -187,8 +197,11 @@ def _city(q):
     used = sum(len(pl["items"]) for pl in plots)
     cv = sum(i["value"] for pl in plots for i in pl["items"])
     bv = sum(i["base_value"] for pl in plots for i in pl["items"])
+    lmv = sum(VENUES[pl["venue"]].get("worth", 0) for pl in plots)
+    boost = sum(pl.get("boost", 0) for pl in plots)
     return {"plots": plots, "shop": shop, "capacity": cap, "used": used,
-            "cityValue": cv, "baseValue": bv, "bonus": cv - bv}
+            "cityValue": cv + lmv, "baseValue": bv, "landmarkValue": lmv,
+            "boost": boost, "bonus": cv - bv}
 
 
 route("/api/city")(_city)

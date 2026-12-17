@@ -7,11 +7,14 @@ bad = []
 for k in sorted(build.ALL):
     try:
         rig.setup(build.camera_for(k))
-        parts = build.ALL[k]()
+        built = build.ALL[k]()
+        parts, slots = built if isinstance(built, tuple) else (built, [])
         rig.frame_object(parts)
         n = sum(1 for p in parts if p.type == "MESH")
         if n == 0:
             bad.append((k, "no mesh parts"))
+        if k.startswith("bld_") and not slots:
+            bad.append((k, "building exports no slots"))
     except Exception as e:
         bad.append((k, f"{type(e).__name__}: {e}"))
 print("=" * 50)

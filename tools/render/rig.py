@@ -21,8 +21,9 @@ import math
 import bpy
 from mathutils import Vector
 
-RES = 512
+RES = 640
 SAMPLES = 48
+REAL_SAMPLES = 64
 INK = (0.055, 0.028, 0.012)   # #2b1a0e in linear-ish terms
 LINE_PX = 2.4
 
@@ -31,13 +32,37 @@ def _clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def _world():
+def _world(real=False):
     w = bpy.data.worlds.new("studio")
     bpy.context.scene.world = w
     w.use_nodes = True
     bg = w.node_tree.nodes["Background"]
-    bg.inputs[0].default_value = (0.26, 0.30, 0.38, 1)
-    bg.inputs[1].default_value = 0.55
+    if not real:
+        bg.inputs[0].default_value = (0.26, 0.30, 0.38, 1)
+        bg.inputs[1].default_value = 0.55
+        return
+    # Realistic items need something in the world to reflect. A flat colour
+    # gives metal and glass nothing to pick up, which is most of what makes a
+    # render read as plastic; this is a soft studio gradient — bright above,
+    # warm bounce below, with a brighter band near the horizon.
+    nt = w.node_tree
+    tex = nt.nodes.new("ShaderNodeTexGradient")
+    tex.gradient_type = "EASING"
+    mapn = nt.nodes.new("ShaderNodeMapping")
+    mapn.inputs["Rotation"].default_value = (math.radians(90), 0, 0)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.34
+    ramp.color_ramp.elements[0].color = (0.33, 0.29, 0.26, 1)
+    ramp.color_ramp.elements[1].position = 0.60
+    ramp.color_ramp.elements[1].color = (1.0, 0.99, 0.97, 1)
+    mid = ramp.color_ramp.elements.new(0.48)
+    mid.color = (0.80, 0.82, 0.88, 1)
+    nt.links.new(coord.outputs["Generated"], mapn.inputs["Vector"])
+    nt.links.new(mapn.outputs["Vector"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs[0])
+    bg.inputs[1].default_value = 0.65
 
 
 def _area(name, loc, rot, size, energy, color):
@@ -69,11 +94,18 @@ CAMERAS = {
 }
 
 
-def setup(camera="product"):
-    """Build the studio. Call once per render process."""
+def setup(camera="product", style="ink"):
+    """Build the studio. Call once per render process.
+
+    style "ink" is the cartoon look used for the map, its buildings and the
+    characters: flat tone mapping plus a Freestyle outline. style "real" is
+    for the auction items themselves — no outline, filmic tone mapping, a
+    reflective world and a much higher sample count.
+    """
+    real = style == "real"
     _clear()
     scene = bpy.context.scene
-    _world()
+    _world(real)
 
     # ---- camera: 3/4, slightly above ----
     preset = CAMERAS.get(camera, CAMERAS["product"])
@@ -113,18 +145,44 @@ def setup(camera="product"):
     # ---- film / engine ----
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = SAMPLES
+    scene.cycles.samples = REAL_SAMPLES if real else SAMPLES
     scene.cycles.use_denoising = True
-    scene.cycles.max_bounces = 8
-    scene.cycles.transparent_max_bounces = 16
+    scene.cycles.max_bounces = 16 if real else 8
+    scene.cycles.transparent_max_bounces = 24 if real else 16
+    if real:
+        # glossy noise is what denoising smears worst on metal
+        scene.cycles.glossy_bounces = 8
+        scene.cycles.transmission_bounces = 12
+        # Caustics are the single most expensive thing here and barely show
+        # on a 512px sprite, so they stay off; denoising does the rest.
+        scene.cycles.caustics_reflective = False
+        scene.cycles.caustics_refractive = False
+        scene.cycles.blur_glossy = 0.6
     scene.render.film_transparent = True
     scene.render.resolution_x = RES
     scene.render.resolution_y = RES
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
-    _freestyle(scene)
+    if real:
+        # Filmic highlight rolloff: Standard clips a specular hit to flat
+        # white, which is the other half of why a render looks like plastic.
+        try:
+            scene.view_settings.view_transform = "AgX"
+        except TypeError:
+            scene.view_settings.view_transform = "Filmic"
+        # AgX desaturates hard by design; without a contrast look the render
+        # comes out milky, which reads as unfinished rather than filmic.
+        for look in ("AgX - Punchy", "AgX - Medium High Contrast", "Punchy", "None"):
+            try:
+                scene.view_settings.look = look
+                break
+            except TypeError:
+                continue
+        scene.view_settings.exposure = 0.15
+    else:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+        _freestyle(scene)
     return scene
 
 

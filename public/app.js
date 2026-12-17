@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // UI chrome (lock, star, trophy) stays inline SVG so it is crisp at 16px.
 // `icon` is still sent by the API and is used as the fallback if a render
 // is ever missing, so a bad deploy degrades to the old look instead of blank.
-const BUILD = '20261215f';
+const BUILD = '20261217i';
 const ART = '/art/';
 function art(sprite, size, o = {}) {
   const alt = esc(o.alt || '');
@@ -662,86 +662,139 @@ V.room = async (id) => {
 // twelve 2x2 blocks for plots, on a landmass raised above the water to the
 // west. Tiles paint back to front by (r+c) so the extruded sides overlap the
 // right way round, and buildings join that same ordering.
-const ISO = { tw: 58, th: 29, lift: 12, r0: -2, r1: 11, c0: -3, c1: 15 };
-const GRID = { r: 9, c: 12 };            // last road row / column
+// The city sits in open desert, not on an island: tiles are generated well
+// past the viewBox on every side so the sand runs off the edges of the frame
+// and reads as part of a much larger land. Only the plot blocks are raised,
+// which gives each block a kerb; everything else is flat ground.
+const ISO = { tw: 58, th: 29, kerb: 8, r0: -9, r1: 23, c0: -12, c1: 29 };
+const GRID = { r: 12, c: 15 };           // last road row / column
+const BCOLS = 5;                          // blocks across
+const OASIS = { r: 18, c: 2, rad: 2.8 };  // a little water out in the sand
 const BLOCKS = [];
-for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) BLOCKS.push({ r: 1 + i * 3, c: 1 + j * 3 });
+for (let i = 0; i < 4; i++) for (let j = 0; j < BCOLS; j++) BLOCKS.push({ r: 1 + i * 3, c: 1 + j * 3 });
 
 const isoAt = (r, c) => ({ x: (c - r) * ISO.tw / 2, y: (c + r) * ISO.th / 2 });
+
+// Where each building's display slots sit, as fractions of its sprite box.
+// Written by the render pipeline, so the anchors always match the art.
+let _slots = null;
+async function slotMap() {
+  if (!_slots) {
+    try {
+      _slots = await fetch(`${ART}slots.json?v=${BUILD}`).then((r) => r.json());
+    } catch (e) { _slots = {}; }
+  }
+  return _slots;
+}
 const hash2 = (r, c) => Math.abs(((r * 73856093) ^ (c * 19349663)) % 1000);
 
 function tileKind(r, c) {
-  // The city grid is tested first: the sea may only take tiles outside it,
-  // otherwise a block in the south-west loses ground under its building.
+  // The city grid is tested first: nothing may take tiles from inside it.
   if (r >= 0 && r <= GRID.r && c >= 0 && c <= GRID.c) {
     return (r % 3 === 0 || c % 3 === 0) ? 'road' : 'plot';
   }
-  if (c - r <= -8) return 'water';
-  if (c - r === -7) return 'sand';
-  return 'grass';
+  const od = Math.hypot((r - OASIS.r) * 0.9, c - OASIS.c);
+  if (od < OASIS.rad) return 'oasis';
+  if (od < OASIS.rad + 1.1) return 'wet';
+  const n = hash2(r, c);
+  if (n % 100 < 15) return 'dune';
+  if (n % 100 < 24) return 'scrub';
+  return 'sand';
 }
 
-const blockOf = (r, c) => Math.floor((r - 1) / 3) * 4 + Math.floor((c - 1) / 3);
-
-const TINT = {
-  water: ['#2f86c9', '#2f86c9'],
-  sand:  ['#e6d49c', '#c3a970'],
-  grass: ['#63b84a', '#3f7f2e'],
-  grass2:['#59ab41', '#3a7629'],
-  road:  ['#73797f', '#4e5358'],
-  dirt:  ['#b58f57', '#8b6a3d'],
-  lawn:  ['#6ec24e', '#478b31'],
-};
+const blockOf = (r, c) => Math.floor((r - 1) / 3) * BCOLS + Math.floor((c - 1) / 3);
 
 function diamond(x, y, w, h) {
   return `${x},${y - h} ${x + w},${y} ${x},${y + h} ${x - w},${y}`;
 }
 
-// one tile: top face lifted by `lift`, plus the two faces the viewer can see
+// top colour, kerb colour, height off the ground
+function tileStyle(kind, r, c) {
+  const alt = (r + c) % 2 === 0;
+  switch (kind) {
+    case 'road':  return ['#8d8472', '#6d6557', 0];
+    case 'plot':  return [alt ? '#cfae74' : '#c8a76d', '#9a7d4c', ISO.kerb];
+    case 'lawn':  return [alt ? '#d9bd86' : '#d2b57d', '#a2854f', ISO.kerb];
+    case 'dune':  return [alt ? '#f0d79c' : '#ecd194', '#c9ad75', 0];
+    case 'scrub': return [alt ? '#d8bc82' : '#d2b579', '#b0935e', 0];
+    case 'oasis': return ['#2f9fd0', '#2f9fd0', 0];
+    case 'wet':   return [alt ? '#cdc07f' : '#c6b877', '#a3965f', 0];
+    default:      return [alt ? '#e6c98c' : '#e0c284', '#bfa066', 0];
+  }
+}
+
 function tileSvg(r, c, kind) {
   const { x, y } = isoAt(r, c);
   const hw = ISO.tw / 2, hh = ISO.th / 2;
-  if (kind === 'water') {
+  const [top, side, L] = tileStyle(kind, r, c);
+  if (kind === 'oasis') {
     const sh = hash2(r, c) % 3;
-    return `<polygon points="${diamond(x, y, hw, hh)}" fill="${sh === 0 ? '#2d80c1' : sh === 1 ? '#3290d4' : '#2a78b6'}"/>`;
+    return `<polygon points="${diamond(x, y, hw, hh)}" fill="${sh === 0 ? '#2f9fd0' : sh === 1 ? '#35aadd' : '#2b93c2'}"/>`;
   }
-  const key = kind === 'grass' ? ((r + c) % 2 ? 'grass' : 'grass2') : kind;
-  const [top, side] = TINT[key] || TINT.grass;
-  const L = ISO.lift;
+  if (!L) return `<polygon points="${diamond(x, y, hw, hh)}" fill="${top}"/>`;
   return `<polygon points="${x - hw},${y - L} ${x},${y + hh - L} ${x},${y + hh} ${x - hw},${y}" fill="${side}"/>
     <polygon points="${x + hw},${y - L} ${x},${y + hh - L} ${x},${y + hh} ${x + hw},${y}" fill="${side}" opacity=".82"/>
     <polygon points="${diamond(x, y - L, hw, hh)}" fill="${top}"/>`;
 }
 
-function treeSvg(r, c) {
+// A date palm: curved trunk with ringed segments and six fronds.
+function palmSvg(r, c, lush) {
   const { x, y } = isoAt(r, c);
-  const t = y - ISO.lift;
   const n = hash2(r, c);
-  const ox = ((n % 13) - 6) * 1.6, oy = ((n % 7) - 3) * 1.1, sc = 0.82 + (n % 5) * 0.09;
-  const bx = x + ox, by = t + oy;
-  return `<g transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) scale(${sc.toFixed(2)})">
-    <ellipse cx="0" cy="2" rx="9" ry="4" fill="#000" opacity=".16"/>
-    <rect x="-2" y="-11" width="4" height="13" rx="1.6" fill="#6b4a25"/>
-    <circle cx="0" cy="-19" r="10" fill="#2f7d33"/>
-    <circle cx="-6" cy="-14" r="7.5" fill="#37903c"/>
-    <circle cx="6" cy="-15" r="7" fill="#39953e"/>
-    <circle cx="1" cy="-23" r="6.5" fill="#44a648"/></g>`;
+  const ox = ((n % 13) - 6) * 1.7, oy = ((n % 7) - 3) * 1.2;
+  const sc = (lush ? 0.95 : 0.78) + (n % 5) * 0.07;
+  const lean = ((n % 9) - 4) * 1.4;
+  const fronds = [];
+  for (let i = 0; i < 6; i++) {
+    const a = -Math.PI + (i * Math.PI) / 5;
+    const dx = Math.cos(a) * 17, dy = Math.sin(a) * 8 - 4;
+    fronds.push(`<path d="M0,-34 Q${(dx * 0.6).toFixed(1)},${(-36 + dy * 0.5).toFixed(1)} ${dx.toFixed(1)},${(-32 + dy).toFixed(1)}"
+      stroke="${i % 2 ? '#2f7a34' : '#3a8f3c'}" stroke-width="5.5" stroke-linecap="round" fill="none"/>`);
+  }
+  return `<g transform="translate(${(x + ox).toFixed(1)} ${(y + oy).toFixed(1)}) scale(${sc.toFixed(2)})">
+    <ellipse cx="0" cy="2" rx="11" ry="4.5" fill="#000" opacity=".15"/>
+    <path d="M0,0 Q${(lean * 0.5).toFixed(1)},-18 ${lean.toFixed(1)},-33" stroke="#7a5a2e" stroke-width="5.5"
+      stroke-linecap="round" fill="none"/>
+    <g transform="translate(${lean.toFixed(1)} 1)">${fronds.join('')}
+      <circle cx="0" cy="-33" r="3.4" fill="#8a6a34"/>
+      <circle cx="4" cy="-30" r="2.1" fill="#c9821f"/><circle cx="-4" cy="-30" r="2.1" fill="#c9821f"/></g></g>`;
+}
+
+// low desert shrub, for the scrub tiles
+function shrubSvg(r, c) {
+  const { x, y } = isoAt(r, c);
+  const n = hash2(r, c);
+  const ox = ((n % 11) - 5) * 1.9, oy = ((n % 5) - 2) * 1.3, sc = 0.7 + (n % 4) * 0.12;
+  return `<g transform="translate(${(x + ox).toFixed(1)} ${(y + oy).toFixed(1)}) scale(${sc.toFixed(2)})">
+    <ellipse cx="0" cy="1" rx="8" ry="3" fill="#000" opacity=".12"/>
+    <circle cx="-4" cy="-5" r="5" fill="#8a9a4e"/><circle cx="4" cy="-5" r="4.6" fill="#7d8c45"/>
+    <circle cx="0" cy="-9" r="5.2" fill="#96a655"/></g>`;
+}
+
+// a rock, so the empty sand is not uniform
+function rockSvg(r, c) {
+  const { x, y } = isoAt(r, c);
+  const n = hash2(r, c);
+  const ox = ((n % 9) - 4) * 2.1, sc = 0.6 + (n % 4) * 0.14;
+  return `<g transform="translate(${(x + ox).toFixed(1)} ${y.toFixed(1)}) scale(${sc.toFixed(2)})">
+    <ellipse cx="0" cy="1" rx="9" ry="3.4" fill="#000" opacity=".12"/>
+    <path d="M-8,0 L-5,-7 L2,-9 L8,-3 L6,0 Z" fill="#b09a78"/>
+    <path d="M-5,-7 L2,-9 L3,-4 L-3,-3 Z" fill="#c6b08c"/></g>`;
 }
 
 function roadMarkSvg(r, c) {
   const { x, y } = isoAt(r, c);
-  const t = y - ISO.lift, hw = ISO.tw / 2, hh = ISO.th / 2;
-  // dashes run along whichever way the lane continues
+  const hw = ISO.tw / 2, hh = ISO.th / 2;
   const along = (r % 3 === 0);
   const p = along
-    ? `${x - hw * 0.5},${y - ISO.lift + hh * 0.5} ${x + hw * 0.5},${t - hh * 0.5}`
-    : `${x - hw * 0.5},${t - hh * 0.5} ${x + hw * 0.5},${t + hh * 0.5}`;
-  return `<polyline points="${p}" stroke="#d8d2bd" stroke-width="2.2" stroke-dasharray="6 7" fill="none" opacity=".55"/>`;
+    ? `${x - hw * 0.5},${y + hh * 0.5} ${x + hw * 0.5},${y - hh * 0.5}`
+    : `${x - hw * 0.5},${y - hh * 0.5} ${x + hw * 0.5},${y + hh * 0.5}`;
+  return `<polyline points="${p}" stroke="#efe6cd" stroke-width="2.2" stroke-dasharray="6 7" fill="none" opacity=".5"/>`;
 }
 
 V.city = async () => {
   app.innerHTML = `<div class="splash">${ui('city')}<p>جاري تحميل مدينتك…</p></div>`;
-  const [c, inv] = await Promise.all([call('/api/city'), call('/api/inventory')]);
+  const [c, inv, SL] = await Promise.all([call('/api/city'), call('/api/inventory'), slotMap()]);
   const VEN = S.meta.venues || {};
   const free = () => inv.filter((i) => !i.sold_at && !i.plot_id);
 
@@ -753,10 +806,16 @@ V.city = async () => {
       const plot = kind === 'plot';
       const bi = plot ? blockOf(r, cc) : -1;
       const owned = plot && c.plots[bi];
-      const draw = plot ? (owned ? 'lawn' : 'dirt') : kind;
+      const draw = plot ? (owned ? 'lawn' : 'plot') : kind;
       items.push({ d: r + cc, svg: tileSvg(r, cc, draw) });
       if (kind === 'road') items.push({ d: r + cc + 0.1, svg: roadMarkSvg(r, cc) });
-      if (kind === 'grass' && hash2(r, cc) % 100 < 46) items.push({ d: r + cc + 0.2, svg: treeSvg(r, cc) });
+      const n = hash2(r, cc);
+      // palms cluster round the water and thin out into open sand
+      if (kind === 'wet' && n % 100 < 62) items.push({ d: r + cc + 0.2, svg: palmSvg(r, cc, true) });
+      else if (kind === 'dune' && n % 100 < 7) items.push({ d: r + cc + 0.2, svg: palmSvg(r, cc, false) });
+      else if (kind === 'scrub' && n % 100 < 55) items.push({ d: r + cc + 0.2, svg: shrubSvg(r, cc) });
+      else if (kind === 'sand' && n % 100 < 7) items.push({ d: r + cc + 0.2, svg: rockSvg(r, cc) });
+      else if (kind === 'sand' && n % 100 < 11) items.push({ d: r + cc + 0.2, svg: palmSvg(r, cc, false) });
     }
   }
 
@@ -766,60 +825,86 @@ V.city = async () => {
   const labels = [];
   BLOCKS.forEach((b, i) => {
     const { x, y } = isoAt(b.r + 0.5, b.c + 0.5);
-    const top = y - ISO.lift;
+    const top = y - ISO.kerb;
     const d = (b.r + 1) + (b.c + 1) + 0.5;        // in front of its own tiles
     const p = c.plots[i];
-    const chip = (cx, cy, w, text, fill, cls) => `<g transform="translate(${cx.toFixed(0)} ${cy.toFixed(0)})">
-      <rect x="${-w / 2}" y="-13" width="${w}" height="24" rx="12" fill="${fill}" stroke="#2b1c0d" stroke-width="2.6"/>
-      <text y="5" class="${cls}">${text}</text></g>`;
+    const chip = (cx, cy, w, text, fill, cls) => `<g class="ilbl" data-lx="${cx.toFixed(0)}" data-ly="${cy.toFixed(0)}" transform="translate(${cx.toFixed(0)} ${cy.toFixed(0)})">
+      <rect x="${-w / 2}" y="-11" width="${w}" height="21" rx="10" fill="${fill}" stroke="#2b1c0d" stroke-width="2.2"/>
+      <text y="4" class="${cls}">${text}</text></g>`;
 
     if (!p) {
       items.push({ d, svg: `<g class="iplot empty" data-shop="${i}">
         <polygon points="${diamond(x, top, ISO.tw * 0.84, ISO.th * 0.84)}" fill="none"
           stroke="#fff3cf" stroke-width="2.6" stroke-dasharray="7 6" opacity=".9"/>
-        <circle cx="${x}" cy="${top - 10}" r="15" fill="#f5c53d" stroke="#2b1c0d" stroke-width="2.6"/>
-        <text x="${x}" y="${top - 3}" class="iplus">+</text></g>` });
+        <g class="ilbl" data-lx="${x.toFixed(0)}" data-ly="${(top - 10).toFixed(0)}" transform="translate(${x.toFixed(0)} ${(top - 10).toFixed(0)})">
+          <circle r="12" fill="#f5c53d" stroke="#2b1c0d" stroke-width="2.2"/>
+          <text y="6" class="iplus">+</text></g></g>` });
       return;
     }
     const v = VEN[p.venue] || { ar: p.venue };
+    const land = v.kind === 'landmark';
     const w = ISO.tw * 2.15;
-    const full = p.items.length >= p.cap;
+    const full = !land && p.items.length >= p.cap;
+    // the building's sprite box, which the slot fractions are relative to
+    const bx = x - w / 2, by = top - w * 0.70;
+    const anchors = land ? [] : (SL[`bld_${p.venue}`] || []);
+    // Furthest slot first, so a nearer item overlaps the one behind it the
+    // way the building's own geometry does.
+    const placed = p.items.map((it, k) => ({ it, a: anchors[k] }))
+      .filter((o) => o.a)
+      .sort((m, n) => (m.a.y + m.a.x) - (n.a.y + n.a.x))
+      .map(({ it, a }) => {
+        const sw = a.w * w * 1.72;        // the sprite fills its bay without spilling out
+        return `<image href="${ART}${it.sprite}.webp?v=${BUILD}"
+          x="${(bx + a.x * w - sw / 2).toFixed(1)}" y="${(by + a.y * w - sw * 0.56).toFixed(1)}"
+          width="${sw.toFixed(1)}" height="${sw.toFixed(1)}"/>`;
+      }).join('');
     items.push({ d, svg: `<g class="iplot built" data-plot="${p.id}">
       <ellipse cx="${x}" cy="${top + 4}" rx="${(ISO.tw * 0.8).toFixed(0)}" ry="${(ISO.th * 0.7).toFixed(0)}" fill="#000" opacity=".18"/>
-      <image href="${ART}bld_${p.venue}.webp?v=${BUILD}" x="${(x - w / 2).toFixed(1)}" y="${(top - w * 0.70).toFixed(1)}"
-        width="${w.toFixed(0)}" height="${w.toFixed(0)}"/></g>` });
-    labels.push(chip(x, top + 30, Math.max(70, v.ar.length * 11 + 22), esc(v.ar), '#fdf6e2', 'ilabel dark')
-      + chip(x + ISO.tw * 0.86, top + 6, 44, `${fmt(p.items.length)}/${fmt(p.cap)}`,
-             full ? '#e2663f' : '#49c9b4', 'icap'));
+      <image href="${ART}${land ? v.sprite : `bld_${p.venue}`}.webp?v=${BUILD}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}"
+        width="${w.toFixed(0)}" height="${w.toFixed(0)}"/>${placed}</g>` });
+    labels.push(chip(x, top + 28, Math.max(58, v.ar.length * 8.4 + 18), esc(v.ar), '#fdf6e2', 'ilabel dark')
+      + chip(x + ISO.tw * 0.84, top + 4, land ? 42 : 36,
+             land ? `+${Math.round((v.boost || 0) * 100)}%` : `${fmt(p.items.length)}/${fmt(p.cap)}`,
+             land ? '#f0a92f' : (full ? '#e2663f' : '#49c9b4'), 'icap'));
   });
 
   items.sort((m, n) => m.d - n.d);
 
-  // ---- viewBox that holds the whole island ----
-  const xs = [], ys = [];
-  for (const [r, cc] of [[ISO.r0, ISO.c0], [ISO.r0, ISO.c1], [ISO.r1, ISO.c0], [ISO.r1, ISO.c1]]) {
-    const q = isoAt(r, cc); xs.push(q.x); ys.push(q.y);
-  }
-  const pad = 34;
+  // ---- frame the city, so the desert runs off every edge ----
+  const g0 = isoAt(0, 0), g1 = isoAt(GRID.r, GRID.c);
+  const gl = isoAt(GRID.r, 0), gr = isoAt(0, GRID.c);
+  const pad = 58;
+  const FULL = {
+    x: gl.x - ISO.tw / 2 - pad, y: g0.y - ISO.th - pad - 44,
+    w: (gr.x - gl.x) + ISO.tw + pad * 2,
+    h: (g1.y - g0.y) + ISO.th * 2 + pad * 2 + 44,
+  };
+  // Open close in, centred on whatever the player has built (or on the first
+  // free plots if they have nothing yet), rather than on the whole desert.
+  const focusOn = c.plots.length ? c.plots.map((_, i) => BLOCKS[i]).filter(Boolean) : BLOCKS.slice(0, 6);
+  const fc = focusOn.reduce((a, b) => ({ r: a.r + b.r / focusOn.length, c: a.c + b.c / focusOn.length }), { r: 0, c: 0 });
+  const fp = isoAt(fc.r + 1, fc.c + 1);
+  const CLOSE_W = FULL.w * 0.62;
   const VB = {
-    x: Math.min(...xs) - ISO.tw - pad, y: Math.min(...ys) - ISO.th - pad - 60,
-    w: (Math.max(...xs) - Math.min(...xs)) + ISO.tw * 2 + pad * 2,
-    h: (Math.max(...ys) - Math.min(...ys)) + ISO.th * 2 + pad * 2 + 60,
+    x: fp.x - CLOSE_W / 2, y: fp.y - (CLOSE_W * FULL.h / FULL.w) / 2,
+    w: CLOSE_W, h: CLOSE_W * FULL.h / FULL.w,
   };
 
   app.innerHTML = `<h1 class="title">مدينتي</h1>
     <div class="stats">
       <div class="stat">قيمة المدينة<b class="price">${coin(16)} ${fmt(c.cityValue)}</b></div>
       <div class="stat">الزيادة من العرض<b class="pos">+${fmt(c.bonus)}</b></div>
+      ${c.boost ? `<div class="stat">المعالم<b class="pos">+${Math.round(c.boost * 100)}%</b></div>` : ''}
       <div class="stat">الأماكن<b>${fmt(c.used)} / ${fmt(c.capacity)}</b></div>
     </div>
     <div class="isowrap">
       <svg id="isomap" viewBox="${VB.x.toFixed(0)} ${VB.y.toFixed(0)} ${VB.w.toFixed(0)} ${VB.h.toFixed(0)}"
-           preserveAspectRatio="xMidYMid meet">
-        <defs><radialGradient id="seaGlow" cx="30%" cy="30%" r="80%">
-          <stop offset="0%" stop-color="#5fc3e8"/><stop offset="100%" stop-color="#1f6ba6"/>
-        </radialGradient></defs>
-        <rect x="${VB.x.toFixed(0)}" y="${VB.y.toFixed(0)}" width="${VB.w.toFixed(0)}" height="${VB.h.toFixed(0)}" fill="url(#seaGlow)"/>
+           preserveAspectRatio="xMidYMid slice">
+        <defs><linearGradient id="dunes" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f1d9a4"/><stop offset="100%" stop-color="#dcbd7c"/>
+        </linearGradient></defs>
+        <rect x="${FULL.x.toFixed(0)}" y="${FULL.y.toFixed(0)}" width="${FULL.w.toFixed(0)}" height="${FULL.h.toFixed(0)}" fill="url(#dunes)"/>
         ${items.map((o) => o.svg).join('')}
         <g class="ilabels">${labels.join('')}</g>
       </svg>
@@ -834,17 +919,29 @@ V.city = async () => {
   // ---- zoom and pan on the viewBox ----
   const svg = $('#isomap');
   let view = { ...VB };
-  const apply = () => svg.setAttribute('viewBox', `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`);
+
+  const apply = () => {
+    svg.setAttribute('viewBox', `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`);
+    relabel();
+  };
+  const LBL_REF = VB.w;                  // label scale is 1 at the opening view
+  const relabel = () => {
+    const k = (view.w / LBL_REF).toFixed(3);
+    svg.querySelectorAll('.ilbl').forEach((g) => {
+      g.setAttribute('transform', `translate(${g.dataset.lx} ${g.dataset.ly}) scale(${k})`);
+    });
+  };
   const zoom = (f, ax, ay) => {
-    const w = Math.min(VB.w, Math.max(VB.w * 0.26, view.w * f));
+    const w = Math.min(FULL.w, Math.max(FULL.w * 0.14, view.w * f));
     const k = w / view.w;
     view = { x: ax - (ax - view.x) * k, y: ay - (ay - view.y) * k, w, h: view.h * k };
     apply();
   };
   const centre = () => [view.x + view.w / 2, view.y + view.h / 2];
+  apply();
   $('#izin').onclick = () => zoom(0.72, ...centre());
   $('#izout').onclick = () => zoom(1 / 0.72, ...centre());
-  $('#izfit').onclick = () => { view = { ...VB }; apply(); };
+  $('#izfit').onclick = () => { view = { ...(view.w > FULL.w * 0.9 ? VB : FULL) }; apply(); };
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89, ...centre()); }, { passive: false });
 
   let drag = null, moved = 0;
@@ -865,6 +962,20 @@ V.city = async () => {
   const openPlot = (id) => {
     const p = c.plots.find((x) => x.id === id);
     const v = VEN[p.venue] || { ar: p.venue, sprite: 'villa' };
+    if (v.kind === 'landmark') {
+      // nothing goes inside a landmark; show what it is doing for the city
+      const pct = Math.round((v.boost || 0) * 100);
+      modal(`<div class="plotbox">
+        <div class="phead">${art(v.sprite, 54, { alt: v.ar })}
+          <div class="grow"><b class="disp" style="font-size:21px">${v.ar}</b>
+            <div class="small mut">معلم من معالم المدينة</div></div></div>
+        <p class="small" style="margin:10px 2px 14px">${v.desc || ''}</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <span class="chip">يرفع كل قطعة معروضة <b class="pos">+${pct}%</b></span>
+          <span class="chip">يضيف <b>${fmt(v.worth || 0)}</b> لقيمة المدينة</span>
+        </div></div>`, v.ar);
+      return;
+    }
     const slots = [];
     for (let k = 0; k < p.cap; k++) {
       const it = p.items[k];
@@ -885,15 +996,29 @@ V.city = async () => {
 
   // ---- open the shop for an empty plot ----
   const openShop = () => {
-    modal(`<div class="shopbox"><div class="grid sm">${c.shop.map((v) => `
+    // Two different purchases: places that hold items, and landmarks that
+    // hold nothing but raise what everything else is worth.
+    const card = (v) => `
       <div class="card icard">
         <div class="e">${art(v.sprite, 78, { alt: v.ar })}</div>
         <div class="n">${v.ar}</div>
         <div class="small mut" style="min-height:30px;padding:0 4px">${v.desc || ''}</div>
-        <div class="small"><b>${fmt(v.cap)}</b> أماكن · <b>×${v.mult.toFixed(2)}</b></div>
-        <div class="small mut">${v.cat ? 'لـ' + catAr(v.cat) : 'أي فئة'}${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>
+        ${v.kind === 'landmark'
+          ? `<div class="small"><b class="pos">+${Math.round((v.boost || 0) * 100)}%</b> لكل قطعة · <b>${fmt(v.worth || 0)}</b> للمدينة</div>
+             <div class="small mut">لا توضع فيه قطع${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>`
+          : `<div class="small"><b>${fmt(v.cap)}</b> أماكن · <b>×${v.mult.toFixed(2)}</b></div>
+             <div class="small mut">${v.cat ? 'لـ' + catAr(v.cat) : 'أي فئة'}${v.owned ? ` · تملك ${fmt(v.owned)}` : ''}</div>`}
         <button class="btn ok sm full" data-buy="${v.key}" style="margin-top:6px">${coin(15)} ${fmt(v.next_price)}</button>
-      </div>`).join('')}</div></div>`, 'اشترِ مكاناً');
+      </div>`;
+    const places = c.shop.filter((v) => v.kind !== 'landmark');
+    const marks = c.shop.filter((v) => v.kind === 'landmark');
+    modal(`<div class="shopbox">
+      <h3 class="shoph">أماكن عرض</h3>
+      <div class="grid sm">${places.map(card).join('')}</div>
+      <h3 class="shoph">معالم المدينة</h3>
+      <p class="small mut" style="margin:-4px 0 8px">لا توضع فيها قطع — ترفع قيمة مدينتك وكل ما هو معروض فيها.</p>
+      <div class="grid sm">${marks.map(card).join('')}</div>
+    </div>`, 'اشترِ مكاناً');
     wire();
   };
 
@@ -903,7 +1028,9 @@ V.city = async () => {
       const ok = await confirmBox(`<div class="cfart">${art(v.sprite, 96, { alt: v.ar })}</div>
         <p style="text-align:center;font-weight:800;font-size:17px">شراء <b>${v.ar}</b>؟</p>
         <div class="row" style="justify-content:center;gap:14px;margin-top:6px">
-          <span class="chip">${fmt(v.cap)} أماكن</span><span class="chip">القيمة ×${v.mult.toFixed(2)}</span></div>
+          ${v.kind === 'landmark'
+            ? `<span class="chip">+${Math.round((v.boost || 0) * 100)}% لكل قطعة</span><span class="chip">+${fmt(v.worth || 0)} للمدينة</span>`
+            : `<span class="chip">${fmt(v.cap)} أماكن</span><span class="chip">القيمة ×${v.mult.toFixed(2)}</span>`}</div>
         <p class="disp" style="text-align:center;font-size:26px;margin-top:10px">${coin(22)} ${fmt(v.next_price)}</p>`,
         'اشترِ', 'تأكيد الشراء');
       if (!ok) return;
